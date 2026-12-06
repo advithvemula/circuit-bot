@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Circuit&amp;Bot</title>
+<title>CirkitBot</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
@@ -53,7 +53,7 @@ button{cursor:pointer}
 @media(max-width:900px){.top .hidem{display:none}.logo span{display:none}.top{gap:6px;padding:0 8px}.btn{padding:6px 9px}}
 </style>
 <header class="top">
-  <div class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7" fill="#1d3b31"/><circle cx="11" cy="13" r="4" fill="#d9480f"/><circle cx="21" cy="13" r="4" fill="#fff"/><rect x="8" y="21" width="16" height="3" rx="1.5" fill="#fff"/><path d="M16 2v4M6 30v-3M26 30v-3" stroke="#d9480f" stroke-width="2"/></svg><span>Circuit&amp;Bot</span></div>
+  <div class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7" fill="#1d3b31"/><circle cx="11" cy="13" r="4" fill="#d9480f"/><circle cx="21" cy="13" r="4" fill="#fff"/><rect x="8" y="21" width="16" height="3" rx="1.5" fill="#fff"/><path d="M16 2v4M6 30v-3M26 30v-3" stroke="#d9480f" stroke-width="2"/></svg><span>CirkitBot</span></div>
   <div class="benches" role="tablist">
     <button id="tabC" class="on" role="tab">Circuit bench</button>
     <button id="tabR" role="tab">Robot bench</button>
@@ -977,7 +977,7 @@ function renderWarns(){ const now=performance.now(); WARN.forEach((t,m)=>{ if(no
 const STOP={stop:true};
 const TYPEW='(?:(?:unsigned|signed|const|long|short)\\s+)*(?:void|int|long|short|float|double|bool|boolean|byte|char|word|String|size_t|uint8_t|int8_t|uint16_t|int16_t|uint32_t|int32_t|uint64_t|int64_t|unsigned|auto)\\b(?:\\s*[*&])?';
 const INTT=/^(?:const\s+)?(?:unsigned\s+|signed\s+)*(?:int|long|short|byte|word|size_t|uint8_t|int8_t|uint16_t|int16_t|uint32_t|int32_t|uint64_t|int64_t|unsigned)\b(?!\s*\*)/;
-const LIBCL='Servo|LiquidCrystal_I2C|LiquidCrystal|Adafruit_SSD1306|Adafruit_NeoPixel|DHT|NewPing|Stepper|AccelStepper|IRrecv|decode_results|Keypad|Adafruit_MPU6050|MPU6050|sensors_event_t|RTC_DS3231|RTC_DS1307|DateTime|Pixy2';
+const LIBCL='Adafruit_ILI9341|Adafruit_ST7735|Adafruit_ST7789|Adafruit_GC9A01A|TFT_eSPI|MCUFRIEND_kbv|TouchScreen|TSPoint|TS_Point|XPT2046_Touchscreen|Servo|LiquidCrystal_I2C|LiquidCrystal|Adafruit_SSD1306|Adafruit_NeoPixel|DHT|NewPing|Stepper|AccelStepper|IRrecv|decode_results|Keypad|Adafruit_MPU6050|MPU6050|sensors_event_t|RTC_DS3231|RTC_DS1307|DateTime|Pixy2';
 function stripComments(s){ let o='',i=0; while(i<s.length){ const c=s[i],n=s[i+1];
   if(c==='"'||c==="'"){ let j=i+1; while(j<s.length&&s[j]!==c){ if(s[j]==='\\') j++; if(s[j]==='\n') break; j++; } o+=s.slice(i,j+1); i=j+1; continue; }
   if(c==='/'&&n==='/'){ while(i<s.length&&s[i]!=='\n') i++; continue; }
@@ -1002,6 +1002,7 @@ function transpileIno(src,opts){
   s=s.replace(/\b(PROGMEM|volatile|static|inline|register|extern)\b/g,'').replace(/->/g,'.').replace(/\b(\d+)(UL|ul|LU|L|l|U|u)\b/g,'$1').replace(/\b(\d+\.\d*)[fF]\b/g,'$1')
      .replace(/\bB([01]{1,8})\b/g,'0b$1').replace(/\b(NULL|nullptr)\b/g,'null').replace(/\.length\(\)/g,'.length')
      .replace(/sizeof\s*\(\s*(\w+)\s*\)\s*\/\s*sizeof\s*\(\s*\1\s*\[\s*0\s*\]\s*\)/g,'$1.length').replace(/sizeof\s*\(\s*(\w+)\s*\)/g,'__sizeof($1)')
+     .replace(/(\w+)\.getTouch\(\s*&?\s*(\w+)\s*,\s*&?\s*(\w+)[^)]*\)/g,'($1.__gt() && (($2=$1.__tx),($3=$1.__ty),true))')
      .replace(/([,(]\s*)&(?=[A-Za-z_])/g,'$1');
   const CAST='\\(\\s*(?:unsigned\\s+)?(?:int|long|byte|short|char|word|uint8_t|int8_t|uint16_t|int16_t|uint32_t|int32_t)\\s*\\)';
   s=s.replace(new RegExp(CAST+'\\s*\\(','g'),'__i(').replace(new RegExp(CAST+'\\s*([A-Za-z_][\\w.]*(?:\\[[^\\]]*\\])?|\\d+(?:\\.\\d+)?)(?!\\s*\\()','g'),'__i($1)')
@@ -1022,6 +1023,8 @@ function transpileIno(src,opts){
   // library objects
   s=s.replace(new RegExp('\\b('+LIBCL+')\\s+(\\w+)\\s*\\[\\s*(\\w+)\\s*\\]\\s*;','g'),'let $2=Array.from({length:$3},()=>new $1());')
      .replace(new RegExp('\\b('+LIBCL+')\\s+(\\w+)\\s*\\(([^;]*)\\)\\s*;','g'),'let $2=new $1($3);')
+     .replace(new RegExp('\\b('+LIBCL+')\\s+(\\w+)\\s*=\\s*\\1\\s*\\(','g'),'let $2 = new $1(')
+     .replace(new RegExp('\\b('+LIBCL+')\\s+(\\w+)\\s*=','g'),'let $2 =')
      .replace(new RegExp('\\b('+LIBCL+')\\s+([\\w\\s,]+);','g'),(m,c,names)=>names.split(',').map(n=>`let ${n.trim()}=new ${c}();`).join(' '));
   // arrays
   s=s.replace(new RegExp('(^|[;{}(\\n]\\s*)('+TYPEW+')\\s+(\\w+)\\s*((?:\\[[^\\]]*\\]\\s*)+)(=?)','g'),(m,pre,ty,name,dims,eq)=>{
@@ -1117,7 +1120,7 @@ function makeArduinoAPI(hw,ctx){
     WiFi:{begin(){ ctx.out('[Simulated WiFi] connected to network\n'); }, status(){ return 3; }, localIP(){ return '192.168.1.42'; }, mode(){}, disconnect(){}, RSSI(){ return -52; }, macAddress(){ return '24:6F:28:AA:BB:CC'; }}, WIFI_STA:1, WIFI_AP:2,
     Servo, LiquidCrystal, LiquidCrystal_I2C, Adafruit_SSD1306, Adafruit_NeoPixel, DHT, NewPing, Stepper, String, F:s=>s, __sizeof:x=>Array.isArray(x)?x.length*2:typeof x==='string'?x.length+1:4,
     __i:v=>typeof v==='number'?(Number.isFinite(v)?Math.trunc(v):v):typeof v==='boolean'?+v:v, __tick, Math, Number, Array, Object, JSON, console:{log:(...a)=>ctx.out(a.join(' ')+'\n')},
-    // Circuit&Bot robot helpers (work with the robot pin map)
+    // CirkitBot robot helpers (work with the robot pin map)
     drive(l,r){ const set=(en,a,b,v)=>{ hw.write(a,v>0?1:0); hw.write(b,v<0?1:0); hw.mode(a,'OUTPUT'); hw.mode(b,'OUTPUT'); hw.pwm(en,Math.min(1,Math.abs(v)/100)); }; set(5,7,8,l); set(6,9,10,r); }, stopMotors(){ api.drive(0,0); },
     readDistance(){ return Math.round(hw.pulseIn(11,1,12)/58); }, readLine(i){ return hw.analog((hw.aBase??14)+i); }
   };
@@ -1156,7 +1159,7 @@ function makeArduinoAPI(hw,ctx){
 }
 async function runSketch(js,api,ctx){
   let prog; const AF=Object.getPrototypeOf(async function(){}).constructor; let fn; try{ fn=new AF('__api','with(__api){'+js+'\n;return {setup:typeof setup==="function"?setup:null,loop:typeof loop==="function"?loop:null};}'); }
-  catch(e){ ctx.err(`Sketch could not start: ${e.message}. Circuit&Bot runs a large subset of Arduino C++ (see Help).`); return; }
+  catch(e){ ctx.err(`Sketch could not start: ${e.message}. CirkitBot runs a large subset of Arduino C++ (see Help).`); return; }
   try{ prog=await fn(api); if(prog.setup) await prog.setup(); if(!prog.loop){ ctx.err('No loop() function found.'); return; } while(!ctx.stopped){ await prog.loop(); await api.__tick(); } }
   catch(e){ if(e===STOP) return; const m=/<anonymous>:(\d+):\d+/.exec(e.stack||''); ctx.err(`Error${m?' on line '+(+m[1]-2):''}: ${e.message}`); }
 }
@@ -1362,7 +1365,7 @@ async def repl(src):
         print('%s: %s' % (type(e).__name__, e), file=sys.stderr)
 `;
 PYLIB['gpiozero.py']=String.raw`
-"""Circuit&Bot simulated gpiozero (BCM pin numbers)."""
+"""CirkitBot simulated gpiozero (BCM pin numbers)."""
 import cbhw, _cbrt
 def _pin(p):
     if isinstance(p, str):
@@ -1660,10 +1663,10 @@ def pause_(): return _cbrt.pause()
 `;
 PYLIB['RPi/__init__.py']='';
 PYLIB['RPi/GPIO.py']=String.raw`
-"""Circuit&Bot simulated RPi.GPIO"""
+"""CirkitBot simulated RPi.GPIO"""
 import cbhw, _cbrt
 BCM = 11; BOARD = 10; OUT = 0; IN = 1; HIGH = 1; LOW = 0; PUD_UP = 22; PUD_DOWN = 21; PUD_OFF = 20; RISING = 31; FALLING = 32; BOTH = 33
-VERSION = '0.7.1 (Circuit&Bot)'; RPI_INFO = {'P1_REVISION': 3, 'TYPE': 'Pi 4 Model B'}
+VERSION = '0.7.1 (CirkitBot)'; RPI_INFO = {'P1_REVISION': 3, 'TYPE': 'Pi 4 Model B'}
 _B2 = {3: 2, 5: 3, 7: 4, 8: 14, 10: 15, 11: 17, 12: 18, 13: 27, 15: 22, 16: 23, 18: 24, 19: 10, 21: 9, 22: 25, 23: 11, 24: 8, 26: 7, 27: 0, 28: 1, 29: 5, 31: 6, 32: 12, 33: 13, 35: 19, 36: 16, 37: 26, 38: 20, 40: 21}
 _mode = None
 _ev = {}
@@ -1734,7 +1737,7 @@ async def wait_for_edge(ch, edge, bouncetime=None, timeout=None):
         if timeout and t >= timeout: return None
 `;
 PYLIB['machine.py']=String.raw`
-"""Circuit&Bot simulated MicroPython machine module (Raspberry Pi Pico)"""
+"""CirkitBot simulated MicroPython machine module (Raspberry Pi Pico)"""
 import cbhw, _cbrt
 def _id(p):
     if isinstance(p, Pin): return p.id
@@ -1848,7 +1851,8 @@ async function ensurePy(log){
       analog:p=>PY.hw?PY.hw.analog(p)/(PY.hw.adcMax||4095):0, servo:(p,a,us)=>PY.hw&&PY.hw.servo(p,a==null?null:a,us), tone:(p,f)=>PY.hw&&PY.hw.tone(p,f),
       distance:(e,t)=>PY.hw?PY.hw.pulseIn(e,1,t)/58:0, adc:ch=>PY.hw&&PY.hw.adcChan?PY.hw.adcChan(ch):0, neo:(p,c)=>PY.hw&&PY.hw.neo(p,c.toJs?c.toJs():c),
       stopped:()=>PY.stop, cputemp:()=>Math.round((46+Math.random()*3)*10)/10,
-      readline:()=>new Promise(r=>{ PY.lineWaiter=r; termFocus(); })
+      readline:()=>new Promise(r=>{ PY.lineWaiter=r; termFocus(); }),
+      tft_rot:(...a)=>TFTJS.tft_rot(...a), tft_size:(...a)=>TFTJS.tft_size(...a), tft_cmd:(...a)=>TFTJS.tft_cmd(...a), tft_image:(...a)=>TFTJS.tft_image(...a), tft_touch:(...a)=>TFTJS.tft_touch(...a)
     });
     py.FS.mkdirTree('/home/pi'); Object.keys(PYLIB).forEach(f=>{ const d=f.split('/').slice(0,-1).join('/'); if(d) py.FS.mkdirTree('/home/pyodide/cblib/'+d); });
     for(const [f,src] of Object.entries(PYLIB)) py.FS.writeFile('/home/pyodide/cblib/'+f,src);
@@ -1860,7 +1864,8 @@ function syncFiles(py){ for(const [f,src] of Object.entries(P.code.files)){ if(f
 async function runPython(file,hw,out){
   PY.out=out; PY.stop=false; PY.hw=hw;
   let py; try{ py=await ensurePy(out); }catch(e){ out('\u0000ERRPython could not be loaded (needs internet access to cdn.jsdelivr.net): '+e.message+'\n'); return; }
-  if(PY.stop) return; syncFiles(py);
+  if(PY.stop) return; syncFiles(py); if(typeof TFTPY!=='undefined') TFTPY.surf=null;
+  if(/^\s*(from|import)\s+(PIL|numpy)/m.test(P.code.files[file]||'')){ out('Loading Pillow…\n'); try{ await py.loadPackage(/numpy/.test(P.code.files[file])?['pillow','numpy']:['pillow']); }catch(e){ out('\u0000ERRCould not load Pillow: '+e.message+'\n'); } }
   py.globals.set('__cb_src',P.code.files[file]||''); py.globals.set('__cb_path','/home/pi/'+file);
   try{ await py.runPythonAsync('import _cbrt\nawait _cbrt.run_file(__cb_path, __cb_src)'); }catch(e){ out('\u0000ERR'+String(e.message||e).split('\n').slice(-3).join('\n')+'\n'); }
   PY.hw=null;
@@ -1872,7 +1877,7 @@ function tPrint(s,cls){ const sp=document.createElement('span'); if(cls) sp.clas
 function tOut(s){ let cls=null; if(s.startsWith('\u0000ERR')){ s=s.slice(4); cls='er'; } tPrint(s,cls); }
 function prompt(){ return TERM.repl?(TERM.replBuf?'... ':'>>> '):`pi@raspberrypi:~${TERM.cwd?'/'+TERM.cwd:''} $ `; }
 function termInit(){ term.innerHTML=''; const l=document.createElement('div'); l.className='inl'; l.innerHTML=`<span class="pr"></span><input id="tin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Terminal input">`; term.appendChild(l);
-  tPrint('Raspberry Pi OS (simulated) on Circuit&Bot\nType "help" to see commands. Try: ls, cat main.py, python3 main.py, gpio readall\n\n','dim'); setPrompt();
+  tPrint('Raspberry Pi OS (simulated) on CirkitBot\nType "help" to see commands. Try: ls, cat main.py, python3 main.py, gpio readall\n\n','dim'); setPrompt();
   const tin=$('tin'); tin.addEventListener('keydown',termKey); term.addEventListener('click',()=>tin.focus({preventScroll:true})); }
 function setPrompt(){ term.querySelector('.inl .pr').textContent=TERM.busy&&!PY.lineWaiter?'':prompt(); }
 function termFocus(){ const t=$('tin'); if(t) t.focus({preventScroll:true}); }
@@ -1932,7 +1937,7 @@ async function runCmd(cmd){
     case 'vcgencmd': say(`temp=${(46+Math.random()*3).toFixed(1)}'C\n`); break;
     case 'gpio': case 'raspi-gpio': case 'pinctrl': say(gpioReadall()); break;
     case 'pinout': say(pinoutText()); break;
-    case 'neofetch': say(`       _,met$$$$$gg.      pi@raspberrypi\n    ,g$$$$$$$$$$$$$$$P.   --------------\n  ,g$$P"     """Y$$.".    OS: Raspberry Pi OS (simulated) aarch64\n ,$$P'              \`$$$.  Host: Raspberry Pi 4 Model B Rev 1.4\n',$$P       ,ggs.     \`$$b: Kernel: 6.6.31+rpt-rpi-v8\n\`d$$'     ,$P"'   .    $$$ Shell: bash 5.2.15\n $$P      d$'     ,    $$P CPU: BCM2711 (4) @ 1.800GHz\n $$:      $$.   -    ,d$$' Memory: 412MiB / 3794MiB\n $$;      Y$b._   _,d$P'   Simulator: Circuit&Bot\n`); break;
+    case 'neofetch': say(`       _,met$$$$$gg.      pi@raspberrypi\n    ,g$$$$$$$$$$$$$$$P.   --------------\n  ,g$$P"     """Y$$.".    OS: Raspberry Pi OS (simulated) aarch64\n ,$$P'              \`$$$.  Host: Raspberry Pi 4 Model B Rev 1.4\n',$$P       ,ggs.     \`$$b: Kernel: 6.6.31+rpt-rpi-v8\n\`d$$'     ,$P"'   .    $$$ Shell: bash 5.2.15\n $$P      d$'     ,    $$P CPU: BCM2711 (4) @ 1.800GHz\n $$:      $$.   -    ,d$$' Memory: 412MiB / 3794MiB\n $$;      Y$b._   _,d$P'   Simulator: CirkitBot\n`); break;
     case 'apt': case 'apt-get': say(args[0]==='install'?`Reading package lists... Done\n(simulated) ${args.slice(1).join(' ')} is already the newest version.\n`:'Hit:1 http://raspbian.raspberrypi.com/raspbian bookworm InRelease (simulated)\nReading package lists... Done\n'); break;
     case 'reboot': case 'exit': termInit(); return;
     default: say(`bash: ${c}: command not found\n`);
@@ -2652,7 +2657,7 @@ $('exBtn').onclick=e=>{ e.stopPropagation(); const o=$('exMenu').classList.conta
 $('fileBtn').onclick=e=>{ e.stopPropagation(); const o=$('fileMenu').classList.contains('open'); closeMenus(); if(!o) $('fileMenu').classList.add('open'); };
 document.addEventListener('click',e=>{ if(!e.target.closest('.menuwrap')) closeMenus(); });
 // ===================== SAVE / LOAD =====================
-function serialize(){ return {app:'Circuit&Bot',v:1,bench:P.bench,parts:P.parts.map(serPart),wires:P.wires,code:P.code,robot:P.robot,view}; }
+function serialize(){ return {app:'CirkitBot',v:1,bench:P.bench,parts:P.parts.map(serPart),wires:P.wires,code:P.code,robot:P.robot,view}; }
 function deserialize(o){ if(RT.running) RT.stop(); BS.clear(); P.parts=[]; P.nextUid=1; P.parts=(o.parts||[]).map(dePart); P.parts.forEach(p=>{ if(p.k==='res'&&p.props.r) p.cp=Object.assign({},p.cp,{r:p.props.r}); }); P.wires=o.wires||[];
   P.code=Object.assign({ino:'',files:{'main.py':''},cur:'main.py',blocks:null,ardSrc:'ino'},o.code||{}); P.robot=o.robot||defaultRobot(); if(o.view) view=o.view; sel=null; undoStack=[];
   topoDirty=true; renderParts(true); renderWires(); applyView(); renderInsp(); if(CM.ino){ CM.ino.set(P.code.ino); refreshPyFiles(); } if(BLK.ws){ BLK.ws.clear(); if(P.code.blocks) window.Blockly.serialization.workspaces.load(P.code.blocks,BLK.ws); else defaultBlocks(); }
@@ -2670,10 +2675,10 @@ $('fileMenu').addEventListener('click',e=>{ const a=e.target.dataset.act; if(!a)
     $('exCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText(txt); $('exMsg').textContent='Copied to the clipboard.'; }catch(e){ $('exTxt').select(); $('exMsg').textContent='Select all the text above and copy it (Ctrl+C / long-press → Copy).'; } };
     $('exDl').onclick=async()=>{ if(window.saveFile&&await saveFile('circuit-and-bot-project.cbot',txt)) return; try{ const u=URL.createObjectURL(new Blob([txt],{type:'application/json'})); const l=document.createElement('a'); l.href=u; l.download='circuit-and-bot-project.cbot'; document.body.appendChild(l); l.click(); l.remove(); $('exMsg').textContent='If no file appeared, your viewer blocks downloads – use Copy instead.'; }catch(e){ $('exMsg').textContent='Downloads are blocked here – use Copy instead.'; } }; }
   if(a==='import'){ modal(`<h2>Import project</h2><p>Choose a .cbot file, or paste project code below.</p><button class="btn" id="imFile">Choose file…</button><textarea id="imTxt" placeholder="Paste project code here" style="width:100%;height:150px;margin-top:10px;font:12px/1.4 JetBrains Mono,monospace;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--panel2)"></textarea><div style="margin-top:10px"><button class="btn run" id="imGo">Import pasted code</button></div><p class="spec" id="imMsg"></p>`);
-    $('imFile').onclick=()=>$('importFile').click(); $('imGo').onclick=()=>{ try{ const o=JSON.parse($('imTxt').value); if(o.app!=='Circuit&Bot') throw new Error('not a Circuit&Bot project'); deserialize(o); $('modal').classList.remove('open'); toast('Project imported'); }catch(e){ $('imMsg').textContent='Could not import: '+e.message; } }; }
+    $('imFile').onclick=()=>$('importFile').click(); $('imGo').onclick=()=>{ try{ const o=JSON.parse($('imTxt').value); if(!/^(CirkitBot|Circuit&Bot)$/.test(o.app)) throw new Error('not a CirkitBot project'); deserialize(o); $('modal').classList.remove('open'); toast('Project imported'); }catch(e){ $('imMsg').textContent='Could not import: '+e.message; } }; }
   if(a==='help') showHelp(); });
-$('importFile').onchange=e=>{ const f=e.target.files[0]; if(!f) return; f.text().then(t=>{ try{ const o=JSON.parse(t); if(o.app!=='Circuit&Bot') throw new Error('not a Circuit&Bot project'); deserialize(o); $('modal').classList.remove('open'); toast('Imported '+f.name); }catch(err){ toast('Could not import: '+err.message); } }); e.target.value=''; };
-function showHelp(){ modal(`<h2>Circuit&amp;Bot help</h2>
+$('importFile').onchange=e=>{ const f=e.target.files[0]; if(!f) return; f.text().then(t=>{ try{ const o=JSON.parse(t); if(!/^(CirkitBot|Circuit&Bot)$/.test(o.app)) throw new Error('not a CirkitBot project'); deserialize(o); $('modal').classList.remove('open'); toast('Imported '+f.name); }catch(err){ toast('Could not import: '+err.message); } }); e.target.value=''; };
+function showHelp(){ modal(`<h2>CirkitBot help</h2>
 <h3>Two benches</h3><p><b>Circuit bench</b> – build electronics on a breadboard: drag parts from the library, drag from pin to pin to wire. Parts whose pins sit in the same breadboard strip (a–e or f–j in one column, or a whole power rail) are connected. A real circuit solver works out voltages and currents, so LEDs need resistors, floating inputs read random values and pins warn you when overloaded. <b>Robot bench</b> – build a rover, tank, robot arm or drone from catalogue parts and program it in a 3D arena.</p>
 <h3>Code styles (all open at once)</h3><ul><li><b>Blocks</b> – drag-and-drop for beginners; runs on the Arduino side.</li><li><b>Arduino C++</b> – setup()/loop() sketches with pinMode, digitalWrite/Read, analogRead/Write, delay, millis, Serial, tone, pulseIn, attachInterrupt, map, constrain, arrays, functions and String. Libraries: Servo, LiquidCrystal, LiquidCrystal_I2C, Adafruit_SSD1306, Adafruit_NeoPixel, DHT, NewPing, Stepper, Wire, WiFi (simulated), ESP32 ledc.</li><li><b>Python (Pi)</b> – real Python 3.12 (Pyodide) with simulated gpiozero, RPi.GPIO, machine (Pico MicroPython), neopixel and utime. time.sleep, input() and classes all work. pip3 install works for Pyodide packages like numpy.</li><li><b>Pi terminal</b> – a simulated Raspberry Pi OS shell: ls, cd, cat, nano, python3, pip3, gpio readall, pinout and more.</li></ul>
 <h3>Running both boards</h3><p>If the bench has an Arduino and a Raspberry Pi, Run starts both: the sketch on the Arduino and the selected Python file on the Pi.</p>
@@ -2891,6 +2896,144 @@ const _ri2=renderInsp; renderInsp=function(){ _ri2(); const box=$('insp'); if(bo
   if(p.k==='esp32'){ box.querySelector('.acts').insertAdjacentHTML('beforebegin',`<div class="row"><label for="tLang">Language</label><select id="tLang" class="tsel"><option value="cpp">Arduino C++ / Blocks</option><option value="py"${p.props.lang==='py'?' selected':''}>MicroPython (Python tab)</option></select></div>`); $('tLang').onchange=e=>{ p.props.lang=e.target.value; changed(); updateTargets(); }; } };
 // keypad: press keys on the bench
 svg.addEventListener('pointerdown',e=>{ const t=e.target.closest&&e.target.closest('[data-key]'); if(!t) return; const g=t.closest('.part'); const p=P.parts.find(q=>q.uid===+g.dataset.uid); if(!p) return; p.st.pk=t.dataset.key.split(',').map(Number); const up=()=>{ p.st.pk=null; document.removeEventListener('pointerup',up); }; document.addEventListener('pointerup',up); },true);
+// ===================== WORKING TFT SCREENS (+ touch) =====================
+const TFTS=[['2.4" ILI9341 TFT touch shield 240x320 – working',{w:240,h:320,touch:1,ctl:'ILI9341'}],['2.8" ILI9341 SPI TFT touch 240x320 – working',{w:240,h:320,touch:1,ctl:'ILI9341'}],['1.8" ST7735 TFT 128x160 – working',{w:128,h:160,touch:0,ctl:'ST7735'}],['3.5" Raspberry Pi touch screen 480x320 – working',{w:480,h:320,touch:1,ctl:'ILI9486',pi:1}],['1.28" round GC9A01 TFT 240x240 – working',{w:240,h:240,touch:0,ctl:'GC9A01',round:1}]];
+TFTS.forEach(([n,p])=>addPart(n,'Displays','tft',p,`${p.w}×${p.h} colour${p.touch?', resistive touch – tap it on the bench':''}. Libraries: Adafruit_GFX/${p.ctl==='ST7735'?'Adafruit_ST7735':p.ctl==='GC9A01'?'Adafruit_GC9A01A':'Adafruit_ILI9341'}, TFT_eSPI${p.touch?', MCUFRIEND_kbv + TouchScreen, XPT2046_Touchscreen':''}, Python (Pillow)`));
+SIMK.add('tft'); FAMK.tft='TFT colour screen'; SECTIONS.find(s=>s[0]==='Outputs')[1].unshift(['Colour TFT screens',['tft']]);
+const TSC=0.5; // world units per pixel on the bench
+function tftGeom(p){ const w=p.cp.w*TSC, h=p.cp.h*TSC; return {w,h,x:-12,y:-h-34}; }
+KD.tft={ pins:p=>rowPins(['VCC','GND','CS','RST','DC','MOSI','SCK','LED'].concat(p.cp.touch?['T_CS','T_IRQ']:[])),
+  draw(p){ const g=tftGeom(p), ps=this.pins(p); const img=p.st.url&&p.st.pow?`<image href="${p.st.url}" x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" preserveAspectRatio="none"${p.cp.round?` clip-path="circle(${g.w/2}px at ${g.w/2}px ${g.h/2}px)"`:''} style="image-rendering:auto"/>`:'';
+    const frame=p.cp.round?`<circle cx="${g.x+g.w/2}" cy="${g.y+g.h/2}" r="${g.w/2+9}" fill="#111" stroke="#333"/><circle cx="${g.x+g.w/2}" cy="${g.y+g.h/2}" r="${g.w/2}" fill="${p.st.pow?'#000':'#1a1a1a'}"/>`:`${R_.pcb(g.x-9,g.y-9,g.w+18,g.h+30,'url(#pcbR)',4)}<rect x="${g.x-3}" y="${g.y-3}" width="${g.w+6}" height="${g.h+6}" rx="2" fill="#0b0b0b"/><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" fill="${p.st.pow?'#000':'#161616'}"/>`;
+    const touchCur=p.st.touch&&p.st.touch.down?`<circle cx="${g.x+p.st.touch.x*TSC}" cy="${g.y+p.st.touch.y*TSC}" r="5" fill="none" stroke="#ffd43b" stroke-width="1.5"/>`:'';
+    return `${legs(ps,-10)}${frame}${img}${!p.st.pow?T(g.x+g.w/2,g.y+g.h/2,'no power',7,'#888'):''}${touchCur}<rect class="tfttouch" data-uid="${p.uid}" x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" fill="transparent" style="cursor:${p.cp.touch?'crosshair':'default'}"/>${T(g.x+g.w/2,-14,p.cp.ctl+(p.cp.touch?' + touch':''),5,'#fff')}${ps.map(q=>T(q.x,9,q.n,3.6,'#333')).join('')}`; },
+  stamp(p,S){ S.R(p.nets.VCC,p.nets.GND,200); } };
+// ---------- drawing surface ----------
+class TFTSurf{ constructor(w,h,cs){ this.W=w; this.H=h; this.cs=cs; this.cv=document.createElement('canvas'); this.cv.width=w; this.cv.height=h; this.g=this.cv.getContext('2d'); this.g.imageSmoothingEnabled=false; this.rot=0; this.dirty=true; this.url=''; this.last=0; this.g.fillStyle='#000'; this.g.fillRect(0,0,w,h); }
+  setRot(r){ this.rot=((r%4)+4)%4; const g=this.g, W=this.W, H=this.H; [ [1,0,0,1,0,0],[0,1,-1,0,W,0],[-1,0,0,-1,W,H],[0,-1,1,0,0,H] ][this.rot].forEach(()=>{}); const m=[[1,0,0,1,0,0],[0,1,-1,0,W,0],[-1,0,0,-1,W,H],[0,-1,1,0,0,H]][this.rot]; g.setTransform(...m); }
+  get w(){ return this.rot%2?this.H:this.W; } get h(){ return this.rot%2?this.W:this.H; }
+  toLogical(x,y){ const W=this.W,H=this.H; switch(this.rot){ case 1: return [y,W-x]; case 2: return [W-x,H-y]; case 3: return [H-y,x]; default: return [x,y]; } }
+  flush(now){ if(this.dirty&&now-this.last>60){ this.url=this.cv.toDataURL(); this.dirty=false; this.last=now; } } }
+const c565=c=>{ c=(c>>>0)&0xFFFF; const r=(c>>11)&31, g=(c>>5)&63, b=c&31; return `rgb(${r*255/31|0},${g*255/63|0},${b*255/31|0})`; };
+const rgb565=(r,g,b)=>((r&0xF8)<<8)|((g&0xFC)<<3)|(b>>3);
+// ---------- board bridge: register surfaces, read touch ----------
+const _mkHW2=makeCircuitHW; makeCircuitHW=function(b){ const hw=_mkHW2(b); const bs=boardSim(b); bs.tft=bs.tft||[];
+  const net=io=>{ const nm=ioPin(bs,io); return nm?b.nets[nm]:null; };
+  hw.tftSurf=(cs)=>{ const part=P.parts.find(p=>p.k==='tft'&&(cs==null||p.nets.CS===net(cs)))||P.parts.find(p=>p.k==='tft'); const w=part?part.cp.w:240, h=part?part.cp.h:320; const s=new TFTSurf(w,h,cs); s.part=part?part.uid:null; bs.tft.push(s); return s; };
+  hw.tftTouch=()=>{ const part=P.parts.find(p=>p.k==='tft'&&p.cp.touch&&p.st.touch&&p.st.touch.down)||P.parts.find(p=>p.k==='tft'&&p.cp.touch); return part&&part.st.touch&&part.st.touch.down?part.st.touch:null; };
+  return hw; };
+const _rb=resetBoards; resetBoards=function(){ _rb(); BS.forEach(b=>b.tft=[]); P.parts.forEach(p=>{ if(p.k==='tft'){ p.st.url=''; } }); };
+// per-frame: connect surfaces to parts, flush images
+const _sc2=solveCircuit; solveCircuit=function(dt){ const r=_sc2(dt); if(dt>0){ const now=performance.now(); P.parts.forEach(p=>{ if(p.k!=='tft') return; p.st.pow=SCTX.v(p.nets.VCC)-SCTX.v(p.nets.GND)>2.5; let s=null; for(const b of BS.values()) for(const x of (b.tft||[])) if(x.part===p.uid) s=x; if(s){ s.flush(now); p.st.url=s.url; p.st.surf=s; } }); } return r; };
+// ---------- touch on the bench ----------
+function tftPointer(e,p,el,phase){ const pt=svg.createSVGPoint(); pt.x=e.clientX; pt.y=e.clientY; const m=el.getScreenCTM(); if(!m) return; const l=pt.matrixTransform(m.inverse()); const g=tftGeom(p); const x=Math.max(0,Math.min(p.cp.w-1,(l.x-g.x)/TSC)), y=Math.max(0,Math.min(p.cp.h-1,(l.y-g.y)/TSC)); p.st.touch={x,y,z:phase==='up'?0:600,down:phase!=='up'}; }
+svg.addEventListener('pointerdown',e=>{ const el=e.target.closest&&e.target.closest('.tfttouch'); if(!el) return; const p=P.parts.find(q=>q.uid===+el.dataset.uid); if(!p||!p.cp.touch) return; e.stopPropagation(); e.preventDefault(); tftPointer(e,p,el,'down');
+  const mv=ev=>tftPointer(ev,p,el,'move'); const up=ev=>{ tftPointer(ev,p,el,'up'); window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); }; window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up); },true);
+// ---------- pop-out big screen ----------
+function tftPopout(p){ const sc=Math.min(2.2,(innerWidth-80)/p.cp.w,(innerHeight-320)/p.cp.h); const W=Math.round(p.cp.w*sc), H=Math.round(p.cp.h*sc);
+  modal(`<h2>${esc(p.name.split(' –')[0])}</h2><p>${p.cp.touch?'Tap or drag on the screen – it acts like the stylus.':'This screen has no touch.'}</p><canvas id="tftBig" width="${p.cp.w}" height="${p.cp.h}" style="width:${W}px;height:${H}px;max-width:100%;display:block;margin:auto;background:#000;border:10px solid #111;border-radius:${p.cp.round?'50%':'8px'};touch-action:none;cursor:${p.cp.touch?'crosshair':'default'}"></canvas>`);
+  const cv=$('tftBig'), g=cv.getContext('2d'); let alive=true; const loop=()=>{ if(!alive||!document.body.contains(cv)) return; const s=p.st.surf; if(s&&p.st.pow){ g.setTransform(1,0,0,1,0,0); g.drawImage(s.cv,0,0); } else { g.fillStyle='#111'; g.fillRect(0,0,cv.width,cv.height); } requestAnimationFrame(loop); }; loop();
+  const at=(e,phase)=>{ const r=cv.getBoundingClientRect(); const x=(e.clientX-r.left)/r.width*p.cp.w, y=(e.clientY-r.top)/r.height*p.cp.h; p.st.touch={x:Math.max(0,Math.min(p.cp.w-1,x)),y:Math.max(0,Math.min(p.cp.h-1,y)),z:phase==='up'?0:600,down:phase!=='up'}; };
+  if(p.cp.touch){ cv.addEventListener('pointerdown',e=>{ cv.setPointerCapture(e.pointerId); at(e,'down'); }); cv.addEventListener('pointermove',e=>{ if(p.st.touch&&p.st.touch.down) at(e,'move'); }); cv.addEventListener('pointerup',e=>at(e,'up')); cv.addEventListener('pointercancel',e=>at(e,'up')); } }
+const _ri3=renderInsp; renderInsp=function(){ _ri3(); const box=$('insp'); if(box.style.display==='none'||!sel||sel.t!=='part') return; const p=P.parts.find(q=>q.uid===sel.id); if(!p||p.k!=='tft') return; box.querySelector('.acts').insertAdjacentHTML('beforebegin',`<div class="row"><button class="btn run" id="tftPop" style="flex:1">Open big screen${p.cp.touch?' (touch)':''}</button></div>`); $('tftPop').onclick=()=>tftPopout(p); };
+// ---------- Arduino libraries ----------
+function tftLib(hw,ctx,api){
+  class GFX{ constructor(cs){ this._cs=cs; this.s=null; this.ts=1; this.fg='#fff'; this.bg=null; this.cx=0; this.cy=0; this.wrap=true; this.font=1; this.datum=0; }
+    _S(){ if(!this.s) this.s=hw.tftSurf(this._cs); return this.s; } _c(c){ return c==null?this.fg:typeof c==='string'?c:c565(c); } _d(){ this._S().dirty=true; }
+    begin(){ this._S(); return true; } init(){ this._S(); } initR(){ this._S(); } setRotation(r){ this._S().setRot(r); } getRotation(){ return this._S().rot; } width(){ return this._S().w; } height(){ return this._S().h; } invertDisplay(){} setSPISpeed(){} startWrite(){} endWrite(){}
+    fillScreen(c){ const s=this._S(); s.g.save(); s.g.setTransform(1,0,0,1,0,0); s.g.fillStyle=this._c(c); s.g.fillRect(0,0,s.W,s.H); s.g.restore(); this._d(); }
+    drawPixel(x,y,c){ const g=this._S().g; g.fillStyle=this._c(c); g.fillRect(x|0,y|0,1,1); this._d(); }
+    drawLine(x0,y0,x1,y1,c){ const g=this._S().g; g.strokeStyle=this._c(c); g.lineWidth=1; g.beginPath(); g.moveTo(x0+.5,y0+.5); g.lineTo(x1+.5,y1+.5); g.stroke(); this._d(); }
+    drawFastHLine(x,y,w,c){ this.fillRect(x,y,w,1,c); } drawFastVLine(x,y,h,c){ this.fillRect(x,y,1,h,c); }
+    drawRect(x,y,w,h,c){ const g=this._S().g; g.strokeStyle=this._c(c); g.lineWidth=1; g.strokeRect(x+.5,y+.5,w-1,h-1); this._d(); } fillRect(x,y,w,h,c){ const g=this._S().g; g.fillStyle=this._c(c); g.fillRect(x,y,w,h); this._d(); }
+    _rr(x,y,w,h,r){ const g=this._S().g; g.beginPath(); g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h); } drawRoundRect(x,y,w,h,r,c){ const g=this._S().g; this._rr(x+.5,y+.5,w-1,h-1,r); g.strokeStyle=this._c(c); g.stroke(); this._d(); } fillRoundRect(x,y,w,h,r,c){ const g=this._S().g; this._rr(x,y,w,h,r); g.fillStyle=this._c(c); g.fill(); this._d(); }
+    drawCircle(x,y,r,c){ const g=this._S().g; g.strokeStyle=this._c(c); g.lineWidth=1; g.beginPath(); g.arc(x+.5,y+.5,r,0,7); g.stroke(); this._d(); } fillCircle(x,y,r,c){ const g=this._S().g; g.fillStyle=this._c(c); g.beginPath(); g.arc(x+.5,y+.5,r,0,7); g.fill(); this._d(); }
+    fillSmoothCircle(x,y,r,c){ this.fillCircle(x,y,r,c); } drawSmoothCircle(x,y,r,c){ this.drawCircle(x,y,r,c); } fillSmoothRoundRect(x,y,w,h,r,c){ this.fillRoundRect(x,y,w,h,r,c); }
+    drawTriangle(a,b,c,d,e,f,col){ const g=this._S().g; g.strokeStyle=this._c(col); g.beginPath(); g.moveTo(a,b); g.lineTo(c,d); g.lineTo(e,f); g.closePath(); g.stroke(); this._d(); } fillTriangle(a,b,c,d,e,f,col){ const g=this._S().g; g.fillStyle=this._c(col); g.beginPath(); g.moveTo(a,b); g.lineTo(c,d); g.lineTo(e,f); g.closePath(); g.fill(); this._d(); }
+    drawArc(x,y,r,ir,a0,a1,fg){ const g=this._S().g; g.strokeStyle=this._c(fg); g.lineWidth=Math.max(1,r-ir); g.beginPath(); g.arc(x,y,(r+ir)/2,(a0+90)*Math.PI/180,(a1+90)*Math.PI/180); g.stroke(); this._d(); }
+    drawWideLine(x0,y0,x1,y1,w,c){ const g=this._S().g; g.strokeStyle=this._c(c); g.lineWidth=w; g.lineCap='round'; g.beginPath(); g.moveTo(x0,y0); g.lineTo(x1,y1); g.stroke(); g.lineCap='butt'; this._d(); }
+    setTextColor(c,bg){ this.fg=this._c(c); this.bg=bg==null?null:this._c(bg); } setTextSize(s){ this.ts=Math.max(1,s); } setTextWrap(w){ this.wrap=w; } setCursor(x,y){ this.cx=x; this.cy=y; } setTextFont(f){ this.font=f; } setFreeFont(){ this.font=4; } setTextDatum(d){ this.datum=d; } getCursorX(){ return this.cx; } getCursorY(){ return this.cy; }
+    _px(){ const fs={1:8,2:16,4:26,6:48,7:48,8:75}[this.font]||8; return this.font>1?fs*Math.max(1,this.ts*0+1)*(this.ts>1?this.ts:1):8*this.ts; }
+    print(v,f){ const s=fmtNum(v,f); const g=this._S().g; const px=this._px(), cw=px*0.75; g.font=`${this.font>1?'bold ':''}${px}px monospace`; g.textBaseline='top';
+      for(const ch of s){ if(ch==='\n'){ this.cx=0; this.cy+=px; continue; } if(this.wrap&&this.cx+cw>this._S().w){ this.cx=0; this.cy+=px; } if(this.bg){ g.fillStyle=this.bg; g.fillRect(this.cx,this.cy,cw,px); } g.fillStyle=this.fg; g.fillText(ch,this.cx,this.cy+px*0.05); this.cx+=cw; } this._d(); return s.length; }
+    println(v,f){ this.print(v===undefined?'':v,f); this.cx=0; this.cy+=this._px(); } write(c){ return this.print(typeof c==='number'?String.fromCharCode(c):c); }
+    drawString(s,x,y,f){ if(f) this.font=f; const g=this._S().g; const px=this._px(); g.font=`bold ${px}px monospace`; const w=g.measureText(String(s)).width; const d=this.datum; const ox=[0,0.5,1][d%3], oy=[0,0.5,1][Math.floor(d/3)%3]; if(this.bg){ g.fillStyle=this.bg; g.fillRect(x-w*ox,y-px*oy,w,px); } g.fillStyle=this.fg; g.textBaseline='top'; g.fillText(String(s),x-w*ox,y-px*oy); this._d(); return w; }
+    drawCentreString(s,x,y,f){ const d=this.datum; this.datum=1; this.drawString(s,x,y,f); this.datum=d; } drawRightString(s,x,y,f){ const d=this.datum; this.datum=2; this.drawString(s,x,y,f); this.datum=d; } drawNumber(n,x,y,f){ return this.drawString(String(Math.trunc(n)),x,y,f); } drawFloat(n,dp,x,y,f){ return this.drawString(Number(n).toFixed(dp),x,y,f); } textWidth(s,f){ const g=this._S().g; g.font=`bold ${this._px()}px monospace`; return g.measureText(String(s)).width; } fontHeight(){ return this._px(); }
+    color565(r,g,b){ return rgb565(r,g,b); } readID(){ return 0x9341; }
+    // TFT_eSPI touch
+    __gt(){ const t=hw.tftTouch&&hw.tftTouch(); if(!t) return false; const s=this._S(); const [x,y]=s.toLogical(t.x,t.y); this.__tx=Math.round(x); this.__ty=Math.round(y); return true; } getTouch(){ return this.__gt(); } getTouchRaw(){ return this.__gt(); } calibrateTouch(){} setTouch(){} }
+  class Adafruit_ILI9341 extends GFX{ constructor(cs){ super(typeof cs==='number'?cs:null); } } class Adafruit_ST7735 extends GFX{ constructor(cs){ super(typeof cs==='number'?cs:null); } } class Adafruit_ST7789 extends Adafruit_ST7735{} class Adafruit_GC9A01A extends GFX{ constructor(cs){ super(typeof cs==='number'?cs:null); } }
+  class TFT_eSPI extends GFX{ constructor(){ super(null); } } class MCUFRIEND_kbv extends GFX{ constructor(){ super(null); } } class Adafruit_GFX extends GFX{}
+  class TSPoint{ constructor(x=0,y=0,z=0){ this.x=x; this.y=y; this.z=z; } }
+  class TouchScreen{ constructor(){ } getPoint(){ const t=hw.tftTouch&&hw.tftTouch(); if(!t) return new TSPoint(0,0,0); const part=P.parts.find(p=>p.k==='tft'&&p.cp.touch); const w=part?part.cp.w:240, h=part?part.cp.h:320; return new TSPoint(Math.round(100+t.x/w*820),Math.round(100+t.y/h*820),t.z); } pressure(){ const t=hw.tftTouch&&hw.tftTouch(); return t?600:0; } }
+  class TS_Point extends TSPoint{}
+  class XPT2046_Touchscreen{ constructor(){} begin(){ return true; } setRotation(){} touched(){ return !!(hw.tftTouch&&hw.tftTouch()); } tirqTouched(){ return this.touched(); } getPoint(){ const t=hw.tftTouch&&hw.tftTouch(); const part=P.parts.find(p=>p.k==='tft'&&p.cp.touch); const w=part?part.cp.w:240, h=part?part.cp.h:320; return t?new TS_Point(Math.round(200+t.x/w*3700),Math.round(200+t.y/h*3700),1500):new TS_Point(0,0,0); } }
+  const C={BLACK:0x0000,NAVY:0x000F,DARKGREEN:0x03E0,DARKCYAN:0x03EF,MAROON:0x7800,PURPLE:0x780F,OLIVE:0x7BE0,LIGHTGREY:0xC618,DARKGREY:0x7BEF,BLUE:0x001F,GREEN:0x07E0,CYAN:0x07FF,RED:0xF800,MAGENTA:0xF81F,YELLOW:0xFFE0,WHITE:0xFFFF,ORANGE:0xFD20,GREENYELLOW:0xAFE5,PINK:0xFC18};
+  const consts={}; for(const [k,v] of Object.entries(C)){ consts['ILI9341_'+k]=v; consts['ST77XX_'+k]=v; consts['ST7735_'+k]=v; consts['TFT_'+k]=v; consts['GC9A01A_'+k]=v; } Object.assign(consts,{TFT_GREY:0x8410,TFT_SILVER:0xC618,TFT_GOLD:0xFEA0,TFT_BROWN:0x9A60,TFT_SKYBLUE:0x867D,TFT_VIOLET:0x915C,INITR_BLACKTAB:0,INITR_GREENTAB:1,INITR_144GREENTAB:2,TL_DATUM:0,TC_DATUM:1,TR_DATUM:2,ML_DATUM:3,MC_DATUM:4,MR_DATUM:5,BL_DATUM:6,BC_DATUM:7,BR_DATUM:8,MINPRESSURE:10,MAXPRESSURE:1000});
+  ['BLACK','WHITE','RED','GREEN','BLUE','YELLOW','CYAN','MAGENTA','ORANGE'].forEach(k=>{ if(!(k in api)||api[k]===1||api[k]===0) consts['COLOR_'+k]=C[k]; });
+  return Object.assign({Adafruit_GFX,Adafruit_ILI9341,Adafruit_ST7735,Adafruit_ST7789,Adafruit_GC9A01A,TFT_eSPI,MCUFRIEND_kbv,TSPoint,TouchScreen,TS_Point,XPT2046_Touchscreen,SPI:{begin(){},setFrequency(){}}},consts); }
+const _mkAPI=makeArduinoAPI; makeArduinoAPI=function(hw,ctx){ const api=_mkAPI(hw,ctx); Object.assign(api,tftLib(hw,ctx,api)); return api; };
+// ---------- Python: cbtft + adafruit_rgb_display + board/digitalio/busio stubs ----------
+const TFTPY={ surf:null, get(){ const hw=PY.hw; if(!hw||!hw.tftSurf) return null; if(!this.surf||!P.parts.some(p=>p.uid===this.surf.part)) this.surf=hw.tftSurf(null); return this.surf; } };
+PYLIB['cbtft.py']=String.raw`
+"""CirkitBot TFT screen for Python (Raspberry Pi / Jetson / Pico)."""
+import cbhw
+def _c(c):
+    if isinstance(c, str): return c
+    if isinstance(c, (tuple, list)): return 'rgb(%d,%d,%d)' % tuple(c[:3])
+    return 'rgb(%d,%d,%d)' % ((c >> 16) & 255, (c >> 8) & 255, c & 255)
+class Screen:
+    def __init__(self, rotation=0):
+        cbhw.tft_rot(rotation)
+    @property
+    def width(self): return cbhw.tft_size()[0]
+    @property
+    def height(self): return cbhw.tft_size()[1]
+    def fill(self, c=(0, 0, 0)): cbhw.tft_cmd('fill', _c(c), 0, 0, 0, 0, '')
+    def rect(self, x, y, w, h, c, fill=True): cbhw.tft_cmd('rect' if fill else 'box', _c(c), x, y, w, h, '')
+    def circle(self, x, y, r, c, fill=True): cbhw.tft_cmd('circle' if fill else 'ring', _c(c), x, y, r, 0, '')
+    def line(self, x0, y0, x1, y1, c, width=1): cbhw.tft_cmd('line', _c(c), x0, y0, x1, y1, str(width))
+    def pixel(self, x, y, c): cbhw.tft_cmd('rect', _c(c), x, y, 1, 1, '')
+    def text(self, s, x, y, c=(255, 255, 255), size=16): cbhw.tft_cmd('text', _c(c), x, y, size, 0, str(s))
+    def image(self, img, x=0, y=0):
+        img = img.convert('RGBA')
+        cbhw.tft_image(img.width, img.height, img.tobytes(), x, y)
+    def touch(self):
+        t = cbhw.tft_touch()
+        return None if t is None else (int(t[0]), int(t[1]))
+`;
+PYLIB['adafruit_rgb_display/__init__.py']='';
+PYLIB['adafruit_rgb_display/rgb.py']=String.raw`
+import cbtft
+def color565(r, g=0, b=0):
+    if isinstance(r, (tuple, list)): r, g, b = r[:3]
+    return (r << 16) | (g << 8) | b
+class DisplaySPI:
+    def __init__(self, spi=None, dc=None, cs=None, rst=None, width=240, height=320, rotation=0, baudrate=None, **kw):
+        self._s = cbtft.Screen(rotation // 90 if rotation >= 90 else rotation)
+        self.rotation = rotation
+    @property
+    def width(self): return self._s.width
+    @property
+    def height(self): return self._s.height
+    def image(self, img, rotation=None, x=0, y=0): self._s.image(img, x, y)
+    def fill(self, color=0): self._s.fill(color)
+    def pixel(self, x, y, color): self._s.pixel(x, y, color)
+    def fill_rectangle(self, x, y, w, h, color): self._s.rect(x, y, w, h, color)
+`;
+['ili9341','st7735','st7789','gc9a01','hx8357','ili9486'].forEach(m=>{ PYLIB[`adafruit_rgb_display/${m}.py`]=`from adafruit_rgb_display.rgb import DisplaySPI, color565\nclass ${m.toUpperCase()}(DisplaySPI): pass\n${m==='st7735'?'class ST7735R(DisplaySPI): pass\n':''}`; });
+PYLIB['board.py']='SCK=11\nMOSI=10\nMISO=9\nCE0=8\nCE1=7\nD24=24\nD25=25\nD18=18\nD22=22\nD27=27\nD17=17\nSDA=2\nSCL=3\nfor _i in range(28):\n    globals()["D%d" % _i] = _i\ndef SPI():\n    return None\ndef I2C():\n    return None\n';
+PYLIB['digitalio.py']='import cbhw\nclass Direction:\n    INPUT=0\n    OUTPUT=1\nclass Pull:\n    UP=1\n    DOWN=2\nclass DigitalInOut:\n    def __init__(self, pin):\n        self.pin = pin\n        self.direction = Direction.INPUT\n        self._v = False\n    def switch_to_output(self, value=False):\n        self.direction = Direction.OUTPUT\n        self.value = value\n    @property\n    def value(self):\n        return bool(cbhw.input(self.pin)) if self.direction == Direction.INPUT else self._v\n    @value.setter\n    def value(self, v):\n        self._v = bool(v)\n        cbhw.output(self.pin, 1 if v else 0)\n';
+PYLIB['busio.py']='class SPI:\n    def __init__(self, *a, **k):\n        pass\n    def try_lock(self):\n        return True\n    def unlock(self):\n        pass\n    def configure(self, **k):\n        pass\nclass I2C(SPI):\n    pass\n';
+const TFTJS={
+  tft_rot:r=>{ const s=TFTPY.get(); if(s) s.setRot(r); },
+  tft_size:()=>{ const s=TFTPY.get(); return s?[s.w,s.h]:[240,320]; },
+  tft_cmd:(op,col,a,b,c,d,txt)=>{ const s=TFTPY.get(); if(!s) return; const g=s.g; g.fillStyle=col; g.strokeStyle=col; g.lineWidth=1;
+    if(op==='fill'){ g.save(); g.setTransform(1,0,0,1,0,0); g.fillRect(0,0,s.W,s.H); g.restore(); } else if(op==='rect') g.fillRect(a,b,c,d); else if(op==='box') g.strokeRect(a+.5,b+.5,c-1,d-1);
+    else if(op==='circle'||op==='ring'){ g.beginPath(); g.arc(a,b,c,0,7); op==='circle'?g.fill():g.stroke(); } else if(op==='line'){ g.lineWidth=+txt||1; g.beginPath(); g.moveTo(a,b); g.lineTo(c,d); g.stroke(); }
+    else if(op==='text'){ g.font=`bold ${c}px sans-serif`; g.textBaseline='top'; g.fillText(txt,a,b); } s.dirty=true; },
+  tft_image:(w,h,bytes,x,y)=>{ const s=TFTPY.get(); if(!s) return; const arr=bytes.toJs?bytes.toJs():bytes; const id=new ImageData(new Uint8ClampedArray(arr.buffer?arr.buffer.slice(arr.byteOffset,arr.byteOffset+arr.byteLength):arr),w,h); const tmp=document.createElement('canvas'); tmp.width=w; tmp.height=h; tmp.getContext('2d').putImageData(id,0,0); s.g.drawImage(tmp,x||0,y||0); s.dirty=true; },
+  tft_touch:()=>{ const hw=PY.hw; const t=hw&&hw.tftTouch&&hw.tftTouch(); if(!t) return null; const s=TFTPY.get(); const [x,y]=s?s.toLogical(t.x,t.y):[t.x,t.y]; return [x,y]; } };
 // ===================== EXAMPLES =====================
 const byName=n=>findPid(c=>c.n===n);
 const N={uno:'Arduino Uno R3',bb:'Half breadboard 400 tie-points (white)',red:'LED Red 5 mm diffused',yel:'LED Yellow 5 mm diffused',grn:'LED Green 5 mm diffused',r220:'Resistor 220Ω 1/4 W 5%',r330:'Resistor 330Ω 1/4 W 5%',pot:'Rotary potentiometer 10kΩ',btn:'Tactile push button 6x6 mm red cap',servo:'SG90 micro servo',us:'HC-SR04 ultrasonic distance sensor',lcd:'LCD 16x2 I2C (PCF8574) blue/white',neo:'NeoPixel WS2812B ring 12 LEDs',oled:'0.96" OLED 128x64 SSD1306 I2C white',l298:'L298N dual H-bridge',motor:'TT gear motor 6 V 200 RPM',bat9:'9 V battery',dht:'DHT22 / AM2302 temperature & humidity',pi:'Raspberry Pi 4 Model B (4 GB)',pico:'Raspberry Pi Pico',buzz:'Active buzzer 5 V 12 mm'};
@@ -3062,7 +3205,7 @@ void loop() {
   display.setTextSize(1);
   display.setTextColor(SSD1306_WHITE);
   display.setCursor(0, 0);
-  display.print("Circuit&Bot  t=");
+  display.print("CirkitBot  t=");
   display.print(millis() / 1000);
   display.drawRect(0, 10, 128, 54, SSD1306_WHITE);
   display.fillCircle(x, y, 4, SSD1306_WHITE);
@@ -3467,7 +3610,7 @@ CAT.forEach(c=>c._s=(c.n+' '+c.c+' '+c.k).toLowerCase());
 renderCats(); filterLib(); applyView(); termInit();
 P.robot=defaultRobot();
 let started=false;
-try{ const s=localStorage.getItem('cbot.autosave'); if(s){ const o=JSON.parse(s); if(o&&o.app==='Circuit&Bot'&&o.code){ P.code=Object.assign({ino:'',files:{'main.py':''},cur:'main.py',blocks:null,ardSrc:'ino'},o.code); initEditors(); deserialize(o); started=true; } } }catch(e){}
+try{ const s=localStorage.getItem('cbot.autosave'); if(s){ const o=JSON.parse(s); if(o&&/^(CirkitBot|Circuit&Bot)$/.test(o.app)&&o.code){ P.code=Object.assign({ino:'',files:{'main.py':''},cur:'main.py',blocks:null,ardSrc:'ino'},o.code); initEditors(); deserialize(o); started=true; } } }catch(e){}
 if(!started){ P.code={ino:INO.blink,files:{'main.py':PYEX.blink},cur:'main.py',blocks:null,ardSrc:'ino'}; initEditors(); EXAMPLES[1][1](); }
 if(innerWidth<=900) mobileView('bench');
 let lastT=performance.now();
@@ -3710,5 +3853,334 @@ $('exMenu').innerHTML=EXAMPLES.map((e,i)=>e[1]?`<button data-ex="${i}">${esc(e[0
 // fit view uses real part bounds
 fitView=function(){ if(!P.parts.length){ view={x:-40,y:-60,s:1.6}; applyView(); return; } let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; P.parts.forEach(p=>{ const g=gParts.querySelector(`[data-uid="${p.uid}"]`); let b; try{ b=g&&g.getBBox(); }catch(e){} b=b&&b.width?b:{x:-20,y:-40,width:60,height:60}; [[b.x,b.y],[b.x+b.width,b.y+b.height]].forEach(([x,y])=>{ const [rx,ry]=rotPt(x,y,p.rot||0); x0=Math.min(x0,p.x+rx); y0=Math.min(y0,p.y+ry); x1=Math.max(x1,p.x+rx); y1=Math.max(y1,p.y+ry); }); });
   const r=svg.getBoundingClientRect(); const s=Math.min(r.width/(x1-x0+40),r.height/(y1-y0+40),3.2); view.s=Math.max(0.3,s); view.x=(x0+x1)/2-r.width/2/view.s; view.y=(y0+y1)/2-r.height/2/view.s; applyView(); };
+// ===================== TFT EXAMPLES =====================
+const TFTN={s24:'2.4" ILI9341 TFT touch shield 240x320 – working',s28:'2.8" ILI9341 SPI TFT touch 240x320 – working',s18:'1.8" ST7735 TFT 128x160 – working',s35:'3.5" Raspberry Pi touch screen 480x320 – working',rnd:'1.28" round GC9A01 TFT 240x240 – working',esp:'ESP32 DevKit V1 (30 pin)'};
+function tftWire(U,T,m){ const cols={VCC:RED,GND:BLACK,CS:ORG,RST:PUR,DC:TEAL,MOSI:YEL,SCK:'#2f6fd6',LED:RED,T_CS:'#e76f51',T_IRQ:'#6a994e'}; for(const [tp,bp] of Object.entries(m)) W(T,tp,U,bp,cols[tp]||ORG); }
+const TFTEX=[
+ ['Touch screens (TFT)',null],
+ ['Paint app – 2.4" touch shield (MCUFRIEND_kbv)',()=>circuit(()=>{ const U=A('uno',-320,-20); const T=A(TFTN.s24,40,250); tftWire(U,T,{VCC:'5V',GND:'GND',CS:'D10',RST:'D8',DC:'D9',MOSI:'D11',SCK:'D13',LED:'5V',T_CS:'D4',T_IRQ:'D3'}); },
+`// PAINT: tap a colour at the top, then draw with your finger or mouse.
+// Tap CLEAR at the bottom to wipe the page. Select the screen and press
+// "Open big screen" for a large touch view.
+#include <MCUFRIEND_kbv.h>
+#include <TouchScreen.h>
+
+const int XP = 8, YP = A3, XM = A2, YM = 9;          // touch pins on the shield
+const int TS_LEFT = 100, TS_RT = 920, TS_TOP = 100, TS_BOT = 920;
+
+MCUFRIEND_kbv tft;
+TouchScreen ts = TouchScreen(XP, YP, XM, YM, 300);
+
+uint16_t colors[6] = {TFT_RED, TFT_YELLOW, TFT_GREEN, TFT_CYAN, TFT_BLUE, TFT_MAGENTA};
+uint16_t current = TFT_RED;
+int brush = 3;
+
+void drawPalette() {
+  for (int i = 0; i < 6; i++) tft.fillRect(i * 40, 0, 40, 40, colors[i]);
+  tft.drawRect(0, 0, 40, 40, TFT_WHITE);
+  tft.fillRect(0, 290, 240, 30, TFT_DARKGREY);
+  tft.setTextColor(TFT_WHITE);
+  tft.setTextSize(2);
+  tft.setCursor(90, 298);
+  tft.print("CLEAR");
+}
+
+void setup() {
+  Serial.begin(9600);
+  uint16_t ID = tft.readID();
+  Serial.print("TFT ID = 0x");
+  Serial.println(ID, HEX);
+  tft.begin(ID);
+  tft.setRotation(0);
+  tft.fillScreen(TFT_BLACK);
+  drawPalette();
+}
+
+void loop() {
+  TSPoint p = ts.getPoint();
+  if (p.z > MINPRESSURE && p.z < MAXPRESSURE) {
+    int x = map(p.x, TS_LEFT, TS_RT, 0, 240);
+    int y = map(p.y, TS_TOP, TS_BOT, 0, 320);
+    if (y < 40) {
+      current = colors[x / 40];
+      drawPalette();
+      tft.drawRect((x / 40) * 40, 0, 40, 40, TFT_WHITE);
+    } else if (y > 290) {
+      tft.fillRect(0, 40, 240, 250, TFT_BLACK);
+    } else if (y > 40 + brush) {
+      tft.fillCircle(x, y, brush, current);
+    }
+  }
+  delay(1);
+}
+`)],
+ ['Touch buttons switch LEDs – 2.8" ILI9341 + XPT2046',()=>circuit(()=>{ const U=A('uno',-320,-20), B=A('bb',0,0); ledOn(B,'red',4,U,'D5'); ledOn(B,'grn',12,U,'D6'); W(U,'GND',B,'tn1',BLACK); const T=A(TFTN.s28,-200,450); tftWire(U,T,{VCC:'5V',GND:'GND',CS:'D10',RST:'D8',DC:'D9',MOSI:'D11',SCK:'D13',LED:'5V',T_CS:'D4',T_IRQ:'D3'}); },
+`// Two big touch buttons switch two real LEDs on the breadboard.
+#include <Adafruit_GFX.h>
+#include <Adafruit_ILI9341.h>
+#include <XPT2046_Touchscreen.h>
+
+Adafruit_ILI9341 tft = Adafruit_ILI9341(10, 9, 8);   // CS, DC, RST
+XPT2046_Touchscreen ts(4);                            // touch CS
+
+const int redPin = 5;
+const int greenPin = 6;
+bool redOn = false;
+bool greenOn = false;
+
+void drawButton(int y, String label, bool on, uint16_t col) {
+  tft.fillRoundRect(20, y, 200, 90, 14, on ? col : ILI9341_DARKGREY);
+  tft.drawRoundRect(20, y, 200, 90, 14, ILI9341_WHITE);
+  tft.setTextColor(on ? ILI9341_BLACK : ILI9341_WHITE);
+  tft.setTextSize(3);
+  tft.setCursor(36, y + 34);
+  tft.print(label);
+  tft.print(on ? " ON" : " OFF");
+}
+
+void drawAll() {
+  drawButton(60, "RED", redOn, ILI9341_RED);
+  drawButton(180, "GREEN", greenOn, ILI9341_GREEN);
+}
+
+void setup() {
+  pinMode(redPin, OUTPUT);
+  pinMode(greenPin, OUTPUT);
+  tft.begin();
+  ts.begin();
+  tft.fillScreen(ILI9341_BLACK);
+  tft.setTextColor(ILI9341_YELLOW);
+  tft.setTextSize(2);
+  tft.setCursor(30, 20);
+  tft.print("Tap a button");
+  drawAll();
+}
+
+void loop() {
+  if (ts.touched()) {
+    TS_Point p = ts.getPoint();
+    int y = map(p.y, 200, 3900, 0, 320);
+    if (y > 60 && y < 150) redOn = !redOn;
+    if (y > 180 && y < 270) greenOn = !greenOn;
+    digitalWrite(redPin, redOn ? HIGH : LOW);
+    digitalWrite(greenPin, greenOn ? HIGH : LOW);
+    drawAll();
+    while (ts.touched()) delay(10);   // wait for release
+  }
+  delay(10);
+}
+`)],
+ ['Live distance gauge – round GC9A01 + HC-SR04 (ESP32)',()=>circuit(()=>{ const U=A(TFTN.esp,-320,-40); const T=A(TFTN.rnd,40,260); tftWire(U,T,{VCC:'3V3',GND:'GND',CS:'G15',RST:'G4',DC:'G2',MOSI:'G23',SCK:'G18',LED:'3V3'}); const S=A('us',-260,200); W(S,'VCC',U,'VIN',RED); W(S,'GND',U,'GND2',BLACK); W(S,'TRIG',U,'G26',ORG); W(S,'ECHO',U,'G27',TEAL); },
+`// A round dial shows the HC-SR04 distance live.
+// Select the ultrasonic sensor and move its distance slider.
+#include <Adafruit_GC9A01A.h>
+
+Adafruit_GC9A01A tft(15, 2, 4);   // CS, DC, RST
+const int trigPin = 26;
+const int echoPin = 27;
+float lastAngle = -1;
+
+float angleFor(float cm) {
+  cm = constrain(cm, 0, 200);
+  return (135 + cm / 200.0 * 270) * PI / 180.0;
+}
+
+void drawDial() {
+  tft.fillScreen(GC9A01A_BLACK);
+  for (int i = 0; i <= 10; i++) {
+    float a = angleFor(i * 20);
+    uint16_t c = i < 3 ? GC9A01A_RED : (i < 6 ? GC9A01A_YELLOW : GC9A01A_GREEN);
+    tft.drawLine(120 + cos(a) * 100, 120 + sin(a) * 100, 120 + cos(a) * 116, 120 + sin(a) * 116, c);
+    tft.drawLine(121 + cos(a) * 100, 120 + sin(a) * 100, 121 + cos(a) * 116, 120 + sin(a) * 116, c);
+  }
+  tft.setTextColor(GC9A01A_WHITE);
+  tft.setTextSize(2);
+  tft.setCursor(96, 190);
+  tft.print("cm");
+}
+
+void drawNeedle(float a, uint16_t c) {
+  tft.fillTriangle(120 + cos(a) * 92, 120 + sin(a) * 92, 120 + cos(a + 1.57) * 6, 120 + sin(a + 1.57) * 6, 120 + cos(a - 1.57) * 6, 120 + sin(a - 1.57) * 6, c);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(trigPin, OUTPUT);
+  pinMode(echoPin, INPUT);
+  tft.begin();
+  drawDial();
+}
+
+void loop() {
+  digitalWrite(trigPin, LOW);
+  delayMicroseconds(2);
+  digitalWrite(trigPin, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trigPin, LOW);
+  long d = pulseIn(echoPin, HIGH);
+  float cm = d / 58.0;
+  float a = angleFor(cm);
+  if (lastAngle >= 0) drawNeedle(lastAngle, GC9A01A_BLACK);
+  drawNeedle(a, GC9A01A_ORANGE);
+  tft.fillCircle(120, 120, 8, GC9A01A_WHITE);
+  lastAngle = a;
+  tft.setTextColor(GC9A01A_WHITE, GC9A01A_BLACK);
+  tft.setTextSize(4);
+  tft.setCursor(72, 146);
+  int shown = (int)cm;
+  if (shown < 100) tft.print(" ");
+  if (shown < 10) tft.print(" ");
+  tft.print(shown);
+  Serial.println(cm);
+  delay(100);
+}
+`)],
+ ['Mini game: tap the target – TFT_eSPI touch (ESP32)',()=>circuit(()=>{ const U=A(TFTN.esp,-320,-40); const T=A(TFTN.s28,40,260); tftWire(U,T,{VCC:'3V3',GND:'GND',CS:'G15',RST:'G4',DC:'G2',MOSI:'G23',SCK:'G18',LED:'3V3',T_CS:'G5',T_IRQ:'G21'}); },
+`// TAP THE TARGET: hit the red target before it moves. 5 misses = game over.
+// Tip: select the screen and press "Open big screen" to play bigger.
+#include <TFT_eSPI.h>
+
+TFT_eSPI tft = TFT_eSPI();
+int tx = 120, ty = 180;
+int score = 0, misses = 0;
+unsigned long shownAt = 0;
+unsigned long speedMs = 1600;
+bool over = false;
+
+void drawScore() {
+  tft.fillRect(0, 0, 240, 40, TFT_NAVY);
+  tft.setTextColor(TFT_WHITE);
+  tft.setTextDatum(ML_DATUM);
+  tft.drawString("Score " + String(score), 8, 20, 2);
+  tft.drawString("Miss " + String(misses) + "/5", 140, 20, 2);
+}
+
+void newTarget() {
+  tft.fillCircle(tx, ty, 23, TFT_BLACK);
+  tx = random(30, 210);
+  ty = random(70, 290);
+  tft.fillCircle(tx, ty, 22, TFT_RED);
+  tft.fillCircle(tx, ty, 14, TFT_WHITE);
+  tft.fillCircle(tx, ty, 7, TFT_RED);
+  shownAt = millis();
+}
+
+void startGame() {
+  score = 0; misses = 0; speedMs = 1600; over = false;
+  tft.fillScreen(TFT_BLACK);
+  drawScore();
+  newTarget();
+}
+
+void setup() {
+  Serial.begin(115200);
+  tft.init();
+  tft.setRotation(0);
+  startGame();
+}
+
+void loop() {
+  uint16_t x, y;
+  bool touched = tft.getTouch(&x, &y);
+  if (over) {
+    if (touched) { while (tft.getTouch(&x, &y)) delay(10); startGame(); }
+    delay(20);
+    return;
+  }
+  if (touched) {
+    long dx = x - tx, dy = y - ty;
+    if (dx * dx + dy * dy < 26 * 26) {
+      score++;
+      if (speedMs > 600) speedMs -= 60;
+      drawScore();
+      newTarget();
+    }
+    while (tft.getTouch(&x, &y)) delay(10);
+  }
+  if (millis() - shownAt > speedMs) {
+    misses++;
+    drawScore();
+    if (misses >= 5) {
+      over = true;
+      tft.fillScreen(TFT_BLACK);
+      tft.setTextColor(TFT_YELLOW);
+      tft.setTextDatum(MC_DATUM);
+      tft.drawString("GAME OVER", 120, 130, 4);
+      tft.setTextColor(TFT_WHITE);
+      tft.drawString("Score " + String(score), 120, 180, 2);
+      tft.drawString("Tap to play again", 120, 220, 2);
+    } else newTarget();
+  }
+  delay(10);
+}
+`)],
+ ['1.8" ST7735 colour demo',()=>circuit(()=>{ const U=A('uno',-320,-20); const T=A(TFTN.s18,40,200); tftWire(U,T,{VCC:'5V',GND:'GND',CS:'D10',RST:'D8',DC:'D9',MOSI:'D11',SCK:'D13',LED:'5V'}); },
+`// Small 128x160 ST7735 screen: bouncing ball and a counter.
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7735.h>
+
+Adafruit_ST7735 tft = Adafruit_ST7735(10, 9, 8);
+int x = 30, y = 40, vx = 3, vy = 2, n = 0;
+
+void setup() {
+  tft.initR(INITR_BLACKTAB);
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
+}
+
+void loop() {
+  tft.fillCircle(x, y, 8, ST77XX_BLACK);
+  x += vx; y += vy;
+  if (x < 8 || x > 120) vx = -vx;
+  if (y < 28 || y > 152) vy = -vy;
+  tft.fillCircle(x, y, 8, ST77XX_CYAN);
+  tft.setCursor(4, 4);
+  tft.setTextSize(2);
+  tft.print(n++);
+  delay(30);
+}
+`)],
+ ['Pi: 3.5" touch screen with Python (Pillow)',()=>circuit(()=>{ const Pi=A('pi',-420,-280), B=A('bb',0,0); ledOn(B,'red',12,Pi,'P11'); W(Pi,'P6',B,'tn1',BLACK); const T=A(TFTN.s35,40,-50); tftWire(Pi,T,{VCC:'P2',GND:'P9',CS:'P24',RST:'P18',DC:'P22',MOSI:'P19',SCK:'P23',LED:'P4',T_CS:'P26',T_IRQ:'P13'}); },'',{files:{'main.py':
+`# Raspberry Pi 3.5" touch screen, drawn with Pillow (PIL).
+# Tap ON / OFF to switch the LED on GPIO17. Taps leave a yellow dot.
+from cbtft import Screen
+from PIL import Image, ImageDraw
+from gpiozero import LED
+import time
+
+scr = Screen(rotation=0)          # 480 x 320
+led = LED(17)
+W, H = scr.width, scr.height
+
+img = Image.new('RGB', (W, H), (18, 22, 30))
+d = ImageDraw.Draw(img)
+d.rectangle([0, 0, W, 54], fill=(255, 150, 20))
+d.text((16, 20), 'CirkitBot - Raspberry Pi touch screen', fill=(0, 0, 0))
+buttons = [('ON', (40, 90, 220, 200), (40, 170, 90)),
+           ('OFF', (260, 90, 440, 200), (200, 60, 60))]
+for name, box, col in buttons:
+    d.rounded_rectangle(box, radius=18, fill=col, outline=(255, 255, 255), width=3)
+    d.text((box[0] + 78, box[1] + 50), name, fill=(255, 255, 255))
+scr.image(img)
+scr.text('LED is OFF', 150, 240, (255, 255, 255), 30)
+
+while True:
+    t = scr.touch()
+    if t:
+        x, y = t
+        for name, box, col in buttons:
+            if box[0] <= x <= box[2] and box[1] <= y <= box[3]:
+                if name == 'ON':
+                    led.on()
+                else:
+                    led.off()
+                scr.rect(100, 230, 300, 50, (18, 22, 30))
+                scr.text('LED is ' + name, 150, 240, (255, 255, 255), 30)
+        scr.circle(x, y, 4, (255, 220, 0))
+    time.sleep(0.03)
+`},ed:'py'})]
+];
+TFTEX.forEach(e=>EXAMPLES.push(e));
+$('exMenu').innerHTML=EXAMPLES.map((e,i)=>e[1]?`<button data-ex="${i}">${esc(e[0])}</button>`:`<h4>${esc(e[0])}</h4>`).join('');
 </script>
 </body></html>
