@@ -877,7 +877,7 @@ function renderWires(){
     const d=`M${a[0]} ${a[1]} Q${(a[0]+b[0])/2} ${(a[1]+b[1])/2+sag} ${b[0]} ${b[1]}`; const s=sel&&sel.t==='wire'&&sel.id===w.id;
     return `<g class="wire${s?' sel':''}" data-wid="${w.id}"><path d="${d}" stroke="#0006" stroke-width="5.6" fill="none" stroke-linecap="round"/><path d="${d}" stroke="${w.c}" stroke-width="4" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#fff" stroke-opacity=".28" stroke-width="1.2" fill="none" stroke-linecap="round" transform="translate(-.6 -.6)"/><path d="${d}" stroke="transparent" stroke-width="12" fill="none"/><circle cx="${a[0]}" cy="${a[1]}" r="2.6" fill="${w.c}" stroke="#0008"/><circle cx="${b[0]}" cy="${b[1]}" r="2.6" fill="${w.c}" stroke="#0008"/></g>`; }).join('');
 }
-function applyView(){ vp.setAttribute('transform',`translate(${-view.x*view.s} ${-view.y*view.s}) scale(${view.s})`); }
+let LASTVIEW=null; function applyView(){ if(!view||!isFinite(view.x)||!isFinite(view.y)||!isFinite(view.s)||view.s<=0){ view=LASTVIEW?Object.assign({},LASTVIEW):{x:-40,y:-60,s:1.6}; } else LASTVIEW={x:view.x,y:view.y,s:view.s}; vp.setAttribute('transform',`translate(${-view.x*view.s} ${-view.y*view.s}) scale(${view.s})`); }
 function toWorld(cx,cy){ const r=svg.getBoundingClientRect(); return [(cx-r.left)/view.s+view.x,(cy-r.top)/view.s+view.y]; }
 function fitView(){ if(!P.parts.length){ view={x:-40,y:-60,s:1.6}; applyView(); return; } let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   gParts.querySelectorAll('.part').forEach(g=>{ const b=g.getBBox(); const p=P.parts.find(q=>q.uid===+g.dataset.uid); if(!p) return; const pts=[[b.x,b.y],[b.x+b.width,b.y+b.height]].map(([x,y])=>{ const [rx,ry]=rotPt(x,y,p.rot||0); return [p.x+rx,p.y+ry]; }); pts.forEach(([x,y])=>{x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}); });
@@ -889,7 +889,7 @@ function showHover(q,extra){ if(!q){ gOver.innerHTML=extra||''; return; } const 
   const w=txt.length*4.3+8; gOver.innerHTML=(extra||'')+`<rect x="${q.x-4.5}" y="${q.y-4.5}" width="9" height="9" fill="#2ecc4060" stroke="#1f9e30" stroke-width="1.4"/><rect x="${q.x+7}" y="${q.y-17}" width="${w}" height="12" rx="3" fill="#111d"/>${T(q.x+11,q.y-8,txt,7.2,'#fff','start')}`; }
 svg.addEventListener('pointerdown',e=>{
   svg.setPointerCapture(e.pointerId); ptrs.set(e.pointerId,[e.clientX,e.clientY]);
-  if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; drag={t:'pinch',d0:Math.hypot(a[0]-b[0],a[1]-b[1]),s0:view.s,c:[(a[0]+b[0])/2,(a[1]+b[1])/2]}; return; }
+  if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; drag={t:'pinch',d0:Math.max(8,Math.hypot(a[0]-b[0],a[1]-b[1])),s0:view.s,c:[(a[0]+b[0])/2,(a[1]+b[1])/2]}; return; }
   const [wx,wy]=toWorld(e.clientX,e.clientY); const rad=Math.max(4,9/view.s);
   const tgt=e.target; const pg=tgt.closest&&tgt.closest('.part'); const wg=tgt.closest&&tgt.closest('.wire');
   if(tgt.classList&&tgt.classList.contains('press')&&pg){ const p=P.parts.find(q=>q.uid===+pg.dataset.uid); if(p){ if(p.k==='btn'){ p.st.pressed=true; drag={t:'press',p}; } else { pushUndo(); p.props.on=!p.props.on; selectPart(p); drag={t:'none'}; } return; } }
@@ -918,8 +918,8 @@ function endPtr(e){
   drag=ptrs.size?drag:null; if(!ptrs.size) drag=null;
 }
 svg.addEventListener('pointerup',endPtr); svg.addEventListener('pointercancel',endPtr);
-function zoomAt(cx,cy,f){ const [wx,wy]=toWorld(cx,cy); view.s=Math.max(0.3,Math.min(6,view.s*f)); const r=svg.getBoundingClientRect(); view.x=wx-(cx-r.left)/view.s; view.y=wy-(cy-r.top)/view.s; applyView(); }
-svg.addEventListener('wheel',e=>{ e.preventDefault(); zoomAt(e.clientX,e.clientY,e.deltaY<0?1.12:1/1.12); },{passive:false});
+function zoomAt(cx,cy,f){ if(!isFinite(f)||f<=0) return; const [wx,wy]=toWorld(cx,cy); view.s=Math.max(0.3,Math.min(6,view.s*f)); const r=svg.getBoundingClientRect(); view.x=wx-(cx-r.left)/view.s; view.y=wy-(cy-r.top)/view.s; applyView(); }
+svg.addEventListener('wheel',e=>{ e.preventDefault(); if(e.ctrlKey){ zoomAt(e.clientX,e.clientY,Math.exp(-Math.max(-50,Math.min(50,e.deltaY))*0.012)); return; } const pad=e.deltaMode===0&&(e.deltaX!==0||(Math.abs(e.deltaY)<50&&!Number.isInteger(e.deltaY))); if(pad){ view.x+=e.deltaX/view.s; view.y+=e.deltaY/view.s; applyView(); return; } zoomAt(e.clientX,e.clientY,e.deltaY<0?1.12:1/1.12); },{passive:false});
 $('zIn').onclick=()=>{ const r=svg.getBoundingClientRect(); zoomAt(r.left+r.width/2,r.top+r.height/2,1.25); };
 $('zOut').onclick=()=>{ const r=svg.getBoundingClientRect(); zoomAt(r.left+r.width/2,r.top+r.height/2,0.8); };
 $('zFit').onclick=fitView;
@@ -2659,7 +2659,7 @@ document.addEventListener('click',e=>{ if(!e.target.closest('.menuwrap')) closeM
 // ===================== SAVE / LOAD =====================
 function serialize(){ return {app:'CirkitBot',v:1,bench:P.bench,parts:P.parts.map(serPart),wires:P.wires,code:P.code,robot:P.robot,view}; }
 function deserialize(o){ if(RT.running) RT.stop(); BS.clear(); P.parts=[]; P.nextUid=1; P.parts=(o.parts||[]).map(dePart); P.parts.forEach(p=>{ if(p.k==='res'&&p.props.r) p.cp=Object.assign({},p.cp,{r:p.props.r}); }); P.wires=o.wires||[];
-  P.code=Object.assign({ino:'',files:{'main.py':''},cur:'main.py',blocks:null,ardSrc:'ino'},o.code||{}); P.robot=o.robot||defaultRobot(); if(o.view) view=o.view; sel=null; undoStack=[];
+  P.code=Object.assign({ino:'',files:{'main.py':''},cur:'main.py',blocks:null,ardSrc:'ino'},o.code||{}); P.robot=o.robot||defaultRobot(); if(o.view&&isFinite(o.view.x)&&isFinite(o.view.y)&&isFinite(o.view.s)&&o.view.s>0) view=o.view; sel=null; undoStack=[];
   topoDirty=true; renderParts(true); renderWires(); applyView(); renderInsp(); if(CM.ino){ CM.ino.set(P.code.ino); refreshPyFiles(); } if(BLK.ws){ BLK.ws.clear(); if(P.code.blocks) window.Blockly.serialization.workspaces.load(P.code.blocks,BLK.ws); else defaultBlocks(); }
   resetRobot(); if(G3.ready) rebuild3D(); setBench(o.bench||'circuit'); showEditor(P.code.ardSrc==='blocks'?'blocks':(P.bench==='robot'&&fam()==='pi')?'py':'ino'); }
 function autosave(){ try{ localStorage.setItem('cbot.autosave',JSON.stringify(serialize())); }catch(e){} }
