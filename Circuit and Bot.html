@@ -4185,8 +4185,9 @@ $('exMenu').innerHTML=EXAMPLES.map((e,i)=>e[1]?`<button data-ex="${i}">${esc(e[0
 // ===================== CIRKITBOT AI HELPER =====================
 // Three engines: built-in checker (always), free AI model in the browser (WebLLM), Claude (user's own API key).
 const AI={ engine:'quick', msgs:[], busy:false, llm:null, llmModel:null, lastErr:'', serial:[], key:'' };
-try{ AI.key=localStorage.getItem('cbot.aikey')||''; AI.engine=localStorage.getItem('cbot.aiengine')||(AI.key?'claude':'quick'); }catch(e){}
-const AI_MODELS={ claude:'claude-sonnet-5-5', small:'Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC', big:'Qwen2.5-Coder-7B-Instruct-q4f16_1-MLC' };
+try{ AI.key=localStorage.getItem('cbot.aikey')||''; AI.engine=localStorage.getItem('cbot.aiengine')||(AI.key?'claude':'local'); }catch(e){}
+const AI_MODELS={ claude:'claude-sonnet-5-5', tiers:['Qwen2.5-Coder-1.5B-Instruct','Qwen2.5-Coder-3B-Instruct','Qwen2.5-Coder-7B-Instruct'], vision:'Phi-3.5-vision-instruct' };
+AI.level='hobbyist'; AI.learn=false; try{ AI.level=localStorage.getItem('cbot.level')||''; AI.learn=localStorage.getItem('cbot.learn')==='1'; }catch(e){}
 // remember recent output + errors
 const _ow=outWrite; outWrite=function(s){ s=String(s); if(s.startsWith('\u0000ERR')) AI.lastErr=(AI.lastErr+s.slice(4)).slice(-1500); else { AI.serial.push(s); if(AI.serial.length>60) AI.serial.shift(); } return _ow(s); };
 // ---------- UI ----------
@@ -4213,7 +4214,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 </style>`);
 document.querySelector('#right .ctabs').insertAdjacentHTML('beforeend','<button data-ed="ai">AI helper</button>');
 $('editors').insertAdjacentHTML('beforeend',`<div class="ed" id="ed-ai">
- <div class="aibar"><label for="aiEng" style="font-weight:700">AI:</label><select id="aiEng"><option value="quick">Built-in checker (instant, offline)</option><option value="small">Free AI in browser – small (≈1 GB)</option><option value="big">Free AI in browser – large (≈4.5 GB, smarter)</option><option value="claude">Claude (your API key – best)</option></select><button id="aiKeyBtn">API key</button><button id="aiClear">New chat</button></div>
+ <div class="aibar"><label for="aiEng" style="font-weight:700">AI:</label><select id="aiEng"><option value="local">Free AI (runs on this computer)</option><option value="quick">Built-in checker (instant, offline)</option><option value="claude">Claude (your API key)</option></select><button id="aiKeyBtn">API key</button><button id="aiClear">New chat</button></div>
  <div class="aiquick"><button data-q="wiring">Check my wiring</button><button data-q="fix">Fix my error</button><button data-q="write">Write code for my circuit</button><button data-q="explain">Explain my code</button><button data-q="build">Build a circuit…</button></div>
  <div id="aiLog" aria-live="polite"></div>
  <div class="aiin"><textarea id="aiText" placeholder="Ask about your code or wiring… e.g. “why doesn’t my LED light?” or “make a traffic light with 3 LEDs”"></textarea><button id="aiSend">Send</button></div></div>`);
@@ -4240,8 +4241,7 @@ function aiMd(t){ const blocks=[]; t=String(t).replace(/```(\w*)\n?([\s\S]*?)```
     return `${kind==='cirkit'?'<p><b>Circuit plan</b> – parts and wires ready to place.</p>':''}<pre data-kind="${kind}"><code>${esc(b.code)}</code></pre>${lbl?`<button class="aiapply" data-kind="${kind}">${lbl}</button>`:''}`; }); }
 function aiAdd(role,text){ const d=document.createElement('div'); d.className='aim '+role; d.innerHTML=role==='u'?esc(text).replace(/\n/g,'<br>'):aiMd(text); $('aiLog').appendChild(d); d.querySelectorAll('.aiapply').forEach(b=>b.onclick=()=>aiApply(b.dataset.kind,b.previousElementSibling.textContent,b)); $('aiLog').scrollTop=$('aiLog').scrollHeight; return d; }
 function aiIntro(){ const e=AI.engine; const t={quick:'**Built-in checker** – instant and works offline. I check your wiring and code against what is on the bench, explain errors, and can write starter code for the parts you have. For open questions, pick a free AI or Claude above.',
-  small:'**Free AI in your browser (small).** The first time, it downloads about 1 GB, then runs on your own computer – free and private. Needs a recent Chrome or Edge with WebGPU. Ask anything about your code or wiring.',
-  big:'**Free AI in your browser (large).** Smarter, but a ≈4.5 GB download and needs a strong graphics card. Ask anything about your code or wiring.',
+  local:'**Free AI** – runs on this computer, free and private. It picks the smartest model your computer can handle and downloads it once. Ask me anything about circuits, code or robots – in any language!',
   claude:AI.key?'**Claude** is ready. Ask anything – fix code, check wiring, write programs, or say “build a traffic light” and I will place and wire the parts for you.':'**Claude** needs your own API key. Press **API key** above to add it.'}[e];
   aiAdd('s',t); }
 aiIntro();
@@ -4251,7 +4251,8 @@ function aiLabel(p){ return `#${p.uid}`; }
 function aiNets(){ buildNet(); topoDirty=true; const nets=new Map(); P.parts.forEach(p=>{ if(p.k==='bb') return; for(const [pin,n] of Object.entries(p.nets)){ if(!nets.has(n)) nets.set(n,[]); nets.get(n).push({p,pin}); } }); return nets; }
 function aiPinFor(b,num){ const d=BOARD[b.k]; const pins=d.pins(); if(typeof num==='string'){ const m=/^A(\d+)$/.exec(num); if(m) return pins.find(q=>q.a===+m[1])||pins.find(q=>q.n===num); return pins.find(q=>q.n===num); } return pins.find(q=>q.io===num)||(d.aBase!=null&&num>=d.aBase?pins.find(q=>q.a===num-d.aBase):null); }
 function aiContext(){ const nets=aiNets(); const L=[];
-  L.push('BENCH: '+(P.bench==='robot'?'robot bench ('+(P.robot&&P.robot.type)+')':'circuit bench'));
+  L.push('BENCH: '+(P.bench==='robot'?'robot bench':'circuit bench'));
+  if(P.bench==='robot'&&P.robot){ const R=P.robot; L.push(`ROBOT: type=${R.type} (${RTYPES[R.type]||R.type}), controller=${R.ctrl} (${(CTRLS[R.ctrl]||[R.ctrl])[0]}), arena=${R.arena||'-'}`+(R.custom&&R.custom.items?`, custom items: ${R.custom.items.map(i=>i.kind||i.k||i.name).join(', ')}`:'')); try{ if(typeof robotStats==='function'){ const st=robotStats(); L.push('ROBOT STATS: '+JSON.stringify(st).slice(0,400)); } }catch(e){} try{ if(typeof PINMAP!=='undefined'&&PINMAP[R.ctrl]) L.push('ROBOT PIN MAP: '+JSON.stringify(PINMAP[R.ctrl]).slice(0,500)); }catch(e){} if(R.state||R.st){ const z=R.state||R.st; L.push('ROBOT STATE: '+JSON.stringify(z).slice(0,300)); } }
   L.push('PARTS (id  name  [pins]):'); P.parts.filter(p=>p.k!=='bb').forEach(p=>{ const pins=partPins(p).map(q=>q.n); L.push(`${aiLabel(p)}  ${p.name}  [${BOARD[p.k]?pins.filter(n=>{ const ns=nets.get(p.nets[n]); return ns&&ns.length>1; }).join(', ')+(pins.length>12?' …(only connected pins shown)':''):pins.join(', ')}]`); });
   if(P.parts.some(p=>p.k==='bb')) L.push('(breadboard present – its strips already merged into the connections below)');
   L.push('CONNECTIONS (each line = pins electrically joined):'); let k=0; for(const arr of nets.values()){ if(arr.length<2) continue; L.push(`net${k++}: `+arr.map(x=>aiLabel(x.p)+'.'+x.pin).join(', ')); if(k>80){ L.push('…'); break; } }
@@ -4312,7 +4313,13 @@ function aiQuickEngine(q){ const fs=aiCheck(); const bad=fs.filter(x=>x.lvl==='b
 // ---------- the system prompt for real AI models ----------
 function aiCatalogHint(){ const names=[...new Set(Object.values(N).concat(Object.values(TFTN||{})).concat(['Resistor 220Ω 1/4 W 5%','Resistor 1kΩ 1/4 W 5%','Resistor 10kΩ 1/4 W 5%','ESP32 DevKit V1 (30 pin)','Photoresistor (LDR) 5 mm','PIR motion sensor HC-SR501','RGB LED common cathode 5 mm']))];
   return names.map(n=>{ const id=findPid(c=>c.n===n); if(!id&&CAT[0].n!==n) return null; const c=CAT[id]; const fake={k:c.k,cp:c.p,props:{},st:{}}; let pins=[]; try{ pins=BOARD[c.k]?BOARD[c.k].pins().filter(q=>q.role!=='nc').map(q=>q.n):partPins(fake).map(q=>q.n); }catch(e){} return `- "${n}" pins: ${pins.slice(0,40).join(', ')}`; }).filter(Boolean).join('\n'); }
-function aiSystem(){ return `You are the CirkitBot AI helper inside CirkitBot, a browser electronics and robotics simulator. Users range from children to serious hobbyists: be friendly, clear and short, use simple words, and give concrete steps.
+function aiLevelText(){ return {kid:'The user is a child (about 8–12). Use very simple words, short sentences and a fun, encouraging tone.',teen:'The user is a teenager. Keep it clear and friendly; explain new words.',hobbyist:'The user is a hobbyist/maker. You can be technical but stay clear.'}[AI.level||'hobbyist']; }
+function aiSystem(){ return `You are CirkitScientist, a cheerful and encouraging robot scientist who lives inside CirkitBot, a browser electronics and robotics simulator. ${aiLevelText()}
+TOPICS: Only help with electronics, circuits, coding (Arduino C++, Python, MicroPython) and robotics. If asked about anything else, kindly say you can only help with electronics, coding and robots, and suggest a project instead.
+LANGUAGE: Always reply in the same language the user writes in (for example Hindi, Telugu, Tamil, Spanish), including the explanations; keep code and part names in English.
+ALWAYS EXPLAIN AND FIX: say what is wrong and why in simple words, then give the fix.
+${AI.learn?'LEARNING MODE IS ON: first give a short hint and the reason, then the full fix. Put a simple comment on almost every line of code you write.':'Learning mode is off: give the fix directly with short comments only.'}
+ROBOT BENCH: you can help build robots (types: ${Object.keys(RTYPES).join(', ')}; controllers: ${Object.keys(CTRLS).join(', ')}), tune speed/turning/PID values, write robot code using the robot pin map, and explain crashes from the robot state. To switch the robot, add "robot":{"type":"rover2","ctrl":"uno","arena":"line"} inside the cirkit JSON.
 CirkitBot simulates real circuits (an MNA solver), runs Arduino C++ sketches (Uno, Nano, Mega, ESP32 with a large subset of C++ and libraries such as Servo, LiquidCrystal_I2C, Adafruit_SSD1306, NeoPixel, DHT, NewPing, Keypad, MPU6050, Adafruit_ILI9341/ST7735/GC9A01A, TFT_eSPI, MCUFRIEND_kbv, TouchScreen, XPT2046) and Python on a Raspberry Pi/Pico/Jetson (gpiozero, RPi.GPIO, machine, neopixel, Pillow, cbtft for TFT screens). Raspberry Pi Python uses BCM GPIO numbers; Pi pins on the bench are named P1..P40 by physical position.
 You are given the current bench: parts with ids like #3, which pins are joined, the code, errors and the built-in checker's findings. Use them – do not invent parts that are not listed.
 RULES FOR ANSWERS:
@@ -4322,30 +4329,41 @@ RULES FOR ANSWERS:
   Existing parts are "#<id>.<pin>"; new parts are "<your id>.<pin>". Wire pins directly (no breadboard needed). Every LED needs a resistor (220Ω) in series. Connect every part's GND and VCC. "code" and "remove" are optional. If there is no board yet, add one (e.g. "Arduino Uno R3").
 - Catalog names and pin names you can use:
 ${aiCatalogHint()}
-- Never claim you ran the code. Keep answers under 250 words unless the user asks for more.`; }
+- CirkitBot will run your code automatically after it is applied and report the result, so do not claim you ran it. Keep answers under 250 words unless the user asks for more.
+${AI.knowledge||''}`; }
 // ---------- engines ----------
 async function aiClaude(messages,onText){ if(!AI.key) throw new Error('No API key yet – press “API key” above to add yours.');
-  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':AI.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:AI_MODELS.claude,max_tokens:4096,system:aiSystem(),messages,stream:true})});
+  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':AI.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:AI_MODELS.claude,max_tokens:4096,system:aiSystem(),messages:AI.pendingImage?messages.map((m,i)=>i===messages.length-1?{role:'user',content:[{type:'image',source:{type:'base64',media_type:AI.pendingImage.slice(5,AI.pendingImage.indexOf(';')),data:AI.pendingImage.split(',')[1]}},{type:'text',text:m.content+'\n\nThe photo shows a real circuit. Identify the parts and connections, list any mistakes, and give a cirkit JSON block to rebuild it on the bench.'}]}:m):messages,stream:true})});
   if(!r.ok){ let m=''; try{ const j=await r.json(); m=j.error&&j.error.message||''; }catch(e){} throw new Error(r.status===401?'Your API key was not accepted. Check it under “API key”.':r.status===429?'Too many requests or out of credit – try again in a minute.':`Claude error ${r.status}: ${m}`); }
   const rd=r.body.getReader(), dec=new TextDecoder(); let buf='', text='';
   for(;;){ const {done,value}=await rd.read(); if(done) break; buf+=dec.decode(value,{stream:true}); let i; while((i=buf.indexOf('\n'))>=0){ const line=buf.slice(0,i).trim(); buf=buf.slice(i+1); if(!line.startsWith('data:')) continue; try{ const ev=JSON.parse(line.slice(5)); if(ev.type==='content_block_delta'&&ev.delta&&ev.delta.text){ text+=ev.delta.text; onText(text); } if(ev.type==='error') throw new Error(ev.error&&ev.error.message||'stream error'); }catch(e){ if(e.message&&!/JSON/.test(e.message)) throw e; } } }
   return text; }
-async function aiLocal(size,messages,onText,onStatus){ if(!navigator.gpu) throw new Error('This browser has no WebGPU, so the free AI cannot run here. Use a recent Chrome or Edge on a computer, or switch the Brain to Claude or the built-in checker.');
-  const model=AI_MODELS[size]; if(!AI.llm||AI.llmModel!==model){ onStatus('Loading the AI library…'); const webllm=await import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2/+esm');
-    if(AI.llm&&AI.llm.unload) try{ await AI.llm.unload(); }catch(e){}
-    AI.llm=await webllm.CreateMLCEngine(model,{initProgressCallback:p=>onStatus((p.text||'Loading…').replace(/\[.*?\]\s*/,''))}); AI.llmModel=model; onStatus('AI ready.'); }
-  const sys=aiSystem().replace(/- Catalog names[\s\S]*?(?=- Never)/,'- Use common part names such as "Arduino Uno R3", "LED Red 5 mm diffused", "Resistor 220Ω 1/4 W 5%". LED pins A,K; resistor pins a,b; Uno pins D0-D13, A0-A5, 5V, GND.\n');
-  const stream=await AI.llm.chat.completions.create({messages:[{role:'system',content:sys}].concat(messages.slice(-6)),stream:true,temperature:0.3,max_tokens:1500}); let text='';
+async function aiPickModel(){ if(AI.pick) return AI.pick; const ad=await navigator.gpu.requestAdapter(); if(!ad) throw new Error('No graphics adapter found for the free AI.');
+  const f16=ad.features&&ad.features.has('shader-f16'); const mem=navigator.deviceMemory||4; const maxBuf=(ad.limits&&ad.limits.maxBufferSize)||0; let tier=0;
+  if(mem>=8&&maxBuf>=2**31) tier=2; else if(mem>=6||maxBuf>=2**30) tier=1; AI.pick={tier,suf:f16?'-q4f16_1-MLC':'-q4f32_1-MLC'}; return AI.pick; }
+async function aiLoadLocal(onStatus,vision){ if(!navigator.gpu) throw new Error('NOGPU'); AI.webllm=AI.webllm||await import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2/+esm');
+  const key=vision?'vlm':'llm'; if(AI[key]) return AI[key]; if(AI[key+'P']) return AI[key+'P'];
+  AI[key+'P']=(async()=>{ const pk=await aiPickModel(); const tries=vision?[AI_MODELS.vision+pk.suf]:AI_MODELS.tiers.slice(0,pk.tier+1).reverse().map(m=>m+pk.suf); let last;
+    for(const m of tries){ try{ onStatus&&onStatus('Getting '+m.split('-Instruct')[0]+' ready…'); const eng=await AI.webllm.CreateMLCEngine(m,{initProgressCallback:p=>{ AI.progress=p.progress; onStatus&&onStatus((p.text||'').replace(/\[.*?\]\s*/,'')); AI.onProgress&&AI.onProgress(p); }}); AI[key]=eng; AI[key+'Model']=m; AI.onProgress&&AI.onProgress({progress:1,text:'ready'}); return eng; }catch(e){ last=e; } }
+    AI[key+'P']=null; throw last; })(); return AI[key+'P']; }
+async function aiLocal(size,messages,onText,onStatus){ if(!navigator.gpu) throw new Error('This browser cannot run the free AI (no WebGPU). Please use CirkitBot on a computer with a recent Chrome or Edge. Meanwhile the built-in checker answers below.');
+  const img=AI.pendingImage; const eng=await aiLoadLocal(onStatus,!!img);
+  const sys=aiSystem().replace(/- Catalog names[\s\S]*?(?=- CirkitBot will run)/,'- Common parts: "Arduino Uno R3" (pins D0-D13, A0-A5, 5V, 3V3, GND), "LED Red 5 mm diffused" (A, K), "Resistor 220Ω 1/4 W 5%" (a, b), "Tactile push button 6x6 mm red cap", "SG90 micro servo", "HC-SR04 ultrasonic distance sensor" (VCC, TRIG, ECHO, GND), "Active buzzer 5 V 12 mm" (+, −).\n');
+  let msgs=[{role:'system',content:sys}].concat(messages.slice(-6));
+  if(img){ const last=msgs[msgs.length-1]; msgs=[{role:'user',content:[{type:'text',text:'You are CirkitScientist. '+last.content.split('--- CURRENT BENCH')[0]+'\nLook at this photo of a real circuit. List every part you see and which pins/holes are connected, point out any mistakes, then write the circuit as a cirkit JSON block (format: {"parts":[{"id":"L1","name":"LED Red 5 mm diffused"}],"wires":[["L1.A","R1.a"]]}).'},{type:'image_url',image_url:{url:img}}]}]; }
+  const stream=await eng.chat.completions.create({messages:msgs,stream:true,temperature:0.3,max_tokens:1500}); let text='';
   for await(const ch of stream){ const d=ch.choices[0]&&ch.choices[0].delta&&ch.choices[0].delta.content; if(d){ text+=d; onText(text); } } return text; }
 function aiQuick(kind){ const q={wiring:'Check my wiring and code for problems.',fix:'My program has an error or does not work. What is wrong and how do I fix it?',write:'Write code for the circuit on my bench.',explain:'Explain my code line by line in simple words.',build:null}[kind]; showEditor('ai');
   if(kind==='build'){ $('aiText').value='Build a '; $('aiText').focus(); return; } aiSend(q); }
 async function aiSend(text){ text=(text!=null?text:$('aiText').value).trim(); if(!text||AI.busy) return; $('aiText').value=''; aiAdd('u',text); AI.busy=true; $('aiSend').disabled=true;
   const box=aiAdd('a','Thinking…'); const set=t=>{ box.innerHTML=aiMd(t); box.querySelectorAll('.aiapply').forEach(b=>b.onclick=()=>aiApply(b.dataset.kind,b.previousElementSibling.textContent,b)); $('aiLog').scrollTop=$('aiLog').scrollHeight; };
-  try{ let ans; if(AI.engine==='quick'){ ans=aiQuickEngine(text); set(ans); }
+  AI.onState&&AI.onState('thinking'); AI.knowledge=aiKnowledge(text);
+  try{ let ans; if(AI.engine==='quick'||(AI.engine==='local'&&!navigator.gpu)){ ans=(AI.engine==='local'?'*The free AI cannot run on this device (it needs a computer with a recent Chrome or Edge). Here is what the built-in checker found:*\n\n':'')+aiQuickEngine(text); set(ans); AI.msgs.push({role:'user',content:text},{role:'assistant',content:ans}); }
     else { const userMsg=`${text}\n\n--- CURRENT BENCH ---\n${aiContext()}`; const hist=AI.msgs.slice(-8).concat([{role:'user',content:userMsg}]);
-      ans=AI.engine==='claude'?await aiClaude(hist,set):await aiLocal(AI.engine,hist,set,s=>box.innerHTML='<i>'+esc(s)+'</i>'); set(ans||'(no answer)');
+      ans=AI.engine==='claude'?await aiClaude(hist,set):await aiLocal(AI.engine,hist,set,s=>box.innerHTML='<i>'+esc(s)+'</i>'); set(ans||'(no answer)'); AI.pendingImage=null;
       AI.msgs.push({role:'user',content:text},{role:'assistant',content:ans}); }
-  }catch(e){ box.className='aim s'; box.innerHTML='<b>Could not get an answer.</b> '+esc(e.message||String(e))+(AI.engine!=='quick'?'<br>Tip: the built-in checker still works offline.':''); }
+    AI.onState&&AI.onState('answered',ans);
+  }catch(e){ AI.pendingImage=null; AI.onState&&AI.onState('error'); box.className='aim s'; box.innerHTML='<b>Could not get an answer.</b> '+esc(e.message||String(e))+(AI.engine!=='quick'?'<br>Tip: the built-in checker still works offline.':''); }
   AI.busy=false; $('aiSend').disabled=false; }
 // ---------- applying answers ----------
 function aiFindPart(name){ if(!name) return 0; let id=findPid(c=>c.n===name); if(id||CAT[0].n===name) return id; const n=name.toLowerCase(); const cands=CAT.filter(c=>c.n.toLowerCase().includes(n)); if(cands.length) return cands.sort((a,b)=>a.n.length-b.n.length)[0].id;
@@ -4366,5 +4384,239 @@ function aiApply(kind,text,btn){ try{
     else aiAdd('s','Done. Press **Undo** (Ctrl+Z) if you want to take it back. Press **Run** to try it.'); }
   btn.textContent='Applied ✓'; btn.disabled=true; }catch(e){ aiAdd('s','Could not apply that: '+esc(e.message)); } }
 const _rtStart=RT.start.bind(RT); RT.start=function(...a){ AI.lastErr=''; AI.serial=[]; return _rtStart(...a); };
+
+// ---------- knowledge: pull matching built-in examples into the prompt ----------
+function aiKnowledge(q){ const words=q.toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2); const pool=[];
+  const addSet=(obj,lang)=>{ if(typeof obj!=='object') return; for(const [k,v] of Object.entries(obj)) if(typeof v==='string') pool.push({k,lang,code:v}); };
+  try{ addSet(INO,'cpp'); addSet(PYEX,'python'); addSet(ROB,'cpp'); }catch(e){}
+  const score=x=>words.reduce((s,w)=>s+(x.k.toLowerCase().includes(w)?3:0)+(x.code.toLowerCase().includes(w)?1:0),0);
+  const best=pool.map(x=>[score(x),x]).filter(a=>a[0]>=2).sort((a,b)=>b[0]-a[0]).slice(0,AI.engine==='claude'?2:1);
+  return best.length?'KNOWN-GOOD CIRKITBOT EXAMPLES (copy their style and APIs):\n'+best.map(([,x])=>'```'+x.lang+'\n'+x.code.slice(0,AI.engine==='claude'?2500:1200)+'\n```').join('\n'):''; }
+// ===================== CIRKITSCIENTIST – floating robot helper =====================
+const SCI={ mood:'idle', open:false, muted:false, speak:false, voice:'female', tutor:{stars:0,points:0,done:[],badges:[],cur:null}, hl:[], bbMode:null };
+try{ const o=JSON.parse(localStorage.getItem('cbot.sci')||'{}'); Object.assign(SCI,{muted:!!o.muted,speak:!!o.speak,voice:o.voice||'female',pos:o.pos}); SCI.tutor=Object.assign(SCI.tutor,JSON.parse(localStorage.getItem('cbot.tutor')||'{}')); }catch(e){}
+const sciSave=()=>{ try{ localStorage.setItem('cbot.sci',JSON.stringify({muted:SCI.muted,speak:SCI.speak,voice:SCI.voice,pos:SCI.pos})); localStorage.setItem('cbot.tutor',JSON.stringify(SCI.tutor)); }catch(e){} };
+// ---------- styles ----------
+document.head.insertAdjacentHTML('beforeend',`<style>
+#sciBot{position:fixed;z-index:60;width:96px;height:118px;cursor:grab;touch-action:none;user-select:none;filter:drop-shadow(0 6px 8px #0005)}
+#sciBot:active{cursor:grabbing}
+#sciBot svg{width:100%;height:100%;overflow:visible}
+#sciBot .bob{animation:sciBob 2.6s ease-in-out infinite;transform-origin:50% 100%}
+@keyframes sciBob{50%{transform:translateY(-4px)}}
+#sciBot.happy .bob{animation:sciHop .5s ease-in-out 3}
+@keyframes sciHop{50%{transform:translateY(-14px)}}
+#sciBot.worried .bob{animation:sciShake .12s linear 8}
+@keyframes sciShake{25%{transform:translateX(-3px) rotate(-3deg)}75%{transform:translateX(3px) rotate(3deg)}}
+#sciBot.celebrate .bob{animation:sciSpin 1s ease-in-out 2}
+@keyframes sciSpin{40%{transform:translateY(-22px) rotate(-8deg)}70%{transform:translateY(-10px) rotate(8deg)}}
+#sciBot .bulb{transition:fill .3s}#sciBot.thinking .bulb{animation:sciBlink .5s steps(2) infinite}
+@keyframes sciBlink{50%{fill:#fff3b0}}
+#sciBot .m{display:none}#sciBot.idle .m-idle,#sciBot.happy .m-happy,#sciBot.celebrate .m-happy,#sciBot.worried .m-worried,#sciBot.thinking .m-thinking{display:inline}
+#sciBot .badge{position:absolute;right:-2px;top:-2px;background:var(--acc);color:#fff;border-radius:12px;font:700 13px/22px sans-serif;padding:0 7px;display:none}
+.sciSay{position:fixed;z-index:61;max-width:250px;background:#fff;color:#111;border:2px solid #d9480f;border-radius:14px;padding:10px 12px;font:600 15px/1.4 'IBM Plex Sans',sans-serif;box-shadow:0 6px 18px #0003;animation:sciPop .25s ease-out}
+@keyframes sciPop{from{transform:scale(.6);opacity:0}}
+#sciWin{position:fixed;z-index:59;width:min(430px,calc(100vw - 16px));height:min(640px,calc(100vh - 90px));background:var(--panel);color:var(--ink);border:2px solid #d9480f;border-radius:16px;box-shadow:0 14px 40px #0005;display:none;flex-direction:column;overflow:hidden}
+#sciWin.on{display:flex}
+#sciWin .sh{display:flex;align-items:center;gap:6px;padding:8px 10px;background:linear-gradient(90deg,#d9480f,#f77f00);color:#fff}
+#sciWin .sh b{font-size:17px;flex:1}
+#sciWin .sh button{background:#fff2;border:1px solid #fff8;color:#fff;border-radius:9px;min-height:36px;padding:0 10px;font-weight:700;font-size:14px}
+#sciWin #aiLog{min-height:120px}
+#sciWin .aiin{align-items:stretch}
+#sciWin .aiin .ic{min-width:44px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);font-size:18px}
+.sciNote{font-size:13px;color:var(--ink);padding:0 10px 8px;line-height:1.35}
+.sciPanel{padding:10px 12px;border-bottom:1px solid var(--line);background:var(--panel2);display:none;font-size:15px}
+.sciPanel.on{display:block}
+.sciPanel label{display:flex;align-items:center;gap:8px;margin:6px 0;font-weight:600}
+.sciPanel select{font-size:15px;min-height:38px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:0 8px}
+.sciPanel input[type=checkbox]{width:20px;height:20px}
+.sciCard{border:2px solid #f77f00;border-radius:12px;padding:10px;margin:6px 0;background:var(--panel)}
+.sciCard h4{margin:0 0 4px;font-size:16px}
+.sciRow{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.sciBtn{font-size:15px;min-height:38px;border:none;border-radius:9px;background:#d9480f;color:#fff;font-weight:700;padding:0 12px}
+.sciBtn.alt{background:var(--panel);color:var(--ink);border:1.5px solid #d9480f}
+.sciBadges span{display:inline-block;background:#fff4ec;border:1.5px solid #f77f00;color:#111;border-radius:14px;padding:2px 9px;margin:2px;font-size:13px;font-weight:700}
+.sciThumb{max-width:160px;max-height:120px;border-radius:8px;border:1px solid var(--line);display:block;margin-top:4px}
+.sciBar{position:fixed;left:10px;bottom:10px;z-index:58;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:600;box-shadow:0 4px 12px #0003;width:220px}
+.sciBar i{display:block;height:6px;border-radius:3px;background:var(--panel2);margin-top:4px;overflow:hidden}.sciBar i b{display:block;height:100%;background:#d9480f;width:0}
+.part.aibad .body{filter:drop-shadow(0 0 3px #ff0000) drop-shadow(0 0 7px #ff0000)}
+@media (max-width:700px){#sciWin{left:8px!important;right:8px;bottom:8px!important;top:auto!important;width:auto;height:70vh}}
+</style>`);
+// ---------- the robot (orange, lab coat, light-bulb antenna, flask) ----------
+const SCI_SVG=`<svg viewBox="0 0 100 124" aria-hidden="true"><g class="bob">
+ <line x1="50" y1="18" x2="50" y2="6" stroke="#5a2a0a" stroke-width="2.5"/><circle class="bulb" cx="50" cy="6" r="6" fill="#ffd43b" stroke="#a87b00" stroke-width="1.5"/><rect x="47" y="10.5" width="6" height="3" fill="#888"/>
+ <rect x="16" y="18" width="68" height="50" rx="16" fill="#f77f00" stroke="#a84300" stroke-width="2.5"/>
+ <rect x="10" y="34" width="8" height="16" rx="3" fill="#d9480f"/><rect x="82" y="34" width="8" height="16" rx="3" fill="#d9480f"/>
+ <rect x="24" y="26" width="52" height="34" rx="10" fill="#1d1d1d"/>
+ <g class="m m-idle"><circle cx="38" cy="40" r="5" fill="#7cf3ff"/><circle cx="62" cy="40" r="5" fill="#7cf3ff"/><path d="M40 51 Q50 57 60 51" stroke="#7cf3ff" stroke-width="3" fill="none" stroke-linecap="round"/></g>
+ <g class="m m-happy"><path d="M32 42 Q38 34 44 42" stroke="#9dff8a" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M56 42 Q62 34 68 42" stroke="#9dff8a" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M37 49 Q50 60 63 49 Z" fill="#9dff8a"/></g>
+ <g class="m m-worried"><path d="M32 35 L44 38" stroke="#ff8a8a" stroke-width="3" stroke-linecap="round"/><path d="M68 35 L56 38" stroke="#ff8a8a" stroke-width="3" stroke-linecap="round"/><circle cx="38" cy="43" r="4" fill="#ff8a8a"/><circle cx="62" cy="43" r="4" fill="#ff8a8a"/><path d="M40 55 Q50 49 60 55" stroke="#ff8a8a" stroke-width="3" fill="none" stroke-linecap="round"/></g>
+ <g class="m m-thinking"><circle cx="40" cy="37" r="4.5" fill="#ffe66d"/><circle cx="64" cy="37" r="4.5" fill="#ffe66d"/><path d="M42 53 L58 53" stroke="#ffe66d" stroke-width="3" stroke-linecap="round"/></g>
+ <rect x="44" y="68" width="12" height="6" fill="#a84300"/>
+ <path d="M24 74 H76 L80 112 H20 Z" fill="#ffffff" stroke="#9a9a9a" stroke-width="2"/><path d="M50 74 V112" stroke="#c9c9c9" stroke-width="1.5"/><path d="M42 74 L50 88 L58 74" fill="#f77f00"/><rect x="58" y="92" width="12" height="8" rx="1" fill="none" stroke="#9a9a9a" stroke-width="1.5"/><circle cx="52" cy="96" r="1.6" fill="#9a9a9a"/><circle cx="52" cy="104" r="1.6" fill="#9a9a9a"/>
+ <path d="M24 78 Q10 86 12 98" stroke="#f77f00" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M8 92 L14 92 L19 106 Q12 112 5 106 Z" fill="#c7f9ff" stroke="#3a8ea0" stroke-width="1.5"/><path d="M7 101 Q12 99 18 101 L19 106 Q12 112 5 106 Z" fill="#7cdc5a"/>
+ <path d="M76 78 Q90 84 90 96" stroke="#f77f00" stroke-width="7" fill="none" stroke-linecap="round"/><rect x="87" y="92" width="6" height="18" rx="2" fill="#d9480f"/><rect x="88.8" y="80" width="2.4" height="13" fill="#bbb"/>
+ <rect x="30" y="112" width="12" height="9" rx="3" fill="#a84300"/><rect x="58" y="112" width="12" height="9" rx="3" fill="#a84300"/>
+</g></svg><span class="badge" id="sciBadge"></span>`;
+document.body.insertAdjacentHTML('beforeend',`<div id="sciBot" class="idle" role="button" tabindex="0" aria-label="CirkitScientist – your AI helper">${SCI_SVG}</div>
+<div id="sciWin" role="dialog" aria-label="CirkitScientist chat"><div class="sh"><b>CirkitScientist</b><button id="sciChal">🏆 Challenges</button><button id="sciSet" aria-label="Settings">⚙</button><button id="sciMute" aria-label="Sound on or off">${SCI.muted?'🔇':'🔊'}</button><button id="sciX" aria-label="Close">✕</button></div>
+<div class="sciPanel" id="sciSetP"><label>Who is using CirkitBot? <select id="sciLvl"><option value="kid">Kid (8–12)</option><option value="teen">Teen</option><option value="hobbyist">Hobbyist / adult</option></select></label>
+<label><input type="checkbox" id="sciLearn"> Learning mode (hint first, comments on every line)</label><label><input type="checkbox" id="sciSpeak"> Read answers aloud</label>
+<label>Voice <select id="sciVoice"><option value="female">Female</option><option value="male">Male</option><option value="robot">Robot</option></select></label></div>
+<div class="sciPanel" id="sciChalP"></div></div>`);
+const sbot=$('sciBot'), swin=$('sciWin');
+// move the AI panel parts into the bubble window and remove the old tab
+(()=>{ const ed=$('ed-ai'); ['.aibar','.aiquick','#aiLog','.aiin'].forEach(sel=>swin.appendChild(ed.querySelector(sel))); swin.insertAdjacentHTML('beforeend','<div class="sciNote" id="sciNote"></div>'); ed.remove(); document.querySelector('[data-ed="ai"]').remove(); if(curEd==='ai') showEditor('ino');
+  const q=swin.querySelector('.aiquick'); q.insertAdjacentHTML('beforeend','<button data-q2="ideas">Project ideas</button>'); q.querySelector('[data-q2="ideas"]').onclick=()=>aiSend('Suggest 3 fun project ideas I can build in CirkitBot with the parts I have, from easy to harder.');
+  const inp=swin.querySelector('.aiin'); inp.insertAdjacentHTML('afterbegin','<button class="ic" id="sciMic" aria-label="Speak your question" title="Speak">🎤</button><button class="ic" id="sciPic" aria-label="Add a photo of a real circuit" title="Photo of a real circuit">📷</button><input type="file" id="sciFile" accept="image/*" hidden>'); })();
+const _showEd=showEditor; showEditor=function(w){ if(w==='ai'){ sciOpen(true); return; } return _showEd(w); };
+// ---------- position, drag, open ----------
+function sciPlace(){ const r=sbot.getBoundingClientRect(); const W=innerWidth, H=innerHeight; const rp=$('right')&&$('right').getBoundingClientRect(); let p=SCI.pos||{x:(rp&&rp.width&&rp.left>200?rp.left:W)-112,y:H-150}; p.x=Math.max(4,Math.min(W-100,p.x)); p.y=Math.max(56,Math.min(H-122,p.y)); sbot.style.left=p.x+'px'; sbot.style.top=p.y+'px'; SCI.pos=p; if(SCI.open) sciWinPlace(); }
+function sciWinPlace(){ if(innerWidth<=700) return; const p=SCI.pos, w=swin.offsetWidth||430, h=swin.offsetHeight||600; let x=p.x>innerWidth/2?p.x-w-10:p.x+106; x=Math.max(8,Math.min(innerWidth-w-8,x)); let y=Math.max(60,Math.min(innerHeight-h-8,p.y+118-h)); swin.style.left=x+'px'; swin.style.top=y+'px'; }
+addEventListener('resize',sciPlace); sciPlace();
+let sciDrag=null; sbot.addEventListener('pointerdown',e=>{ sciDrag={x:e.clientX,y:e.clientY,ox:SCI.pos.x,oy:SCI.pos.y,moved:false}; sbot.setPointerCapture(e.pointerId); });
+sbot.addEventListener('pointermove',e=>{ if(!sciDrag) return; const dx=e.clientX-sciDrag.x, dy=e.clientY-sciDrag.y; if(Math.abs(dx)+Math.abs(dy)>5) sciDrag.moved=true; if(sciDrag.moved){ SCI.pos={x:sciDrag.ox+dx,y:sciDrag.oy+dy}; sciPlace(); } });
+sbot.addEventListener('pointerup',()=>{ if(sciDrag&&!sciDrag.moved) sciOpen(!SCI.open); else sciSave(); sciDrag=null; });
+sbot.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); sciOpen(!SCI.open); } });
+function sciOpen(on){ SCI.open=on; swin.classList.toggle('on',on); $('sciBadge').style.display='none'; document.querySelectorAll('.sciSay').forEach(x=>x.remove()); if(on){ sciWinPlace(); sciBeep('click'); setTimeout(()=>$('aiText').focus(),50); sciFirstRun(); } }
+$('sciX').onclick=()=>sciOpen(false);
+$('askAI').onclick=()=>{ sciOpen(true); aiQuick(AI.lastErr?'fix':'wiring'); };
+// ---------- moods + sounds ----------
+let moodT; function sciMood(m,ms=2600){ clearTimeout(moodT); sbot.className=m; SCI.mood=m; if(m!=='idle'&&m!=='thinking') moodT=setTimeout(()=>{ sbot.className='idle'; SCI.mood='idle'; },ms); }
+let sciAC=null, sciGest=false; addEventListener('pointerdown',()=>{ sciGest=true; },{capture:true,once:true}); addEventListener('keydown',()=>{ sciGest=true; },{capture:true,once:true}); function sciBeep(kind){ if(SCI.muted||!sciGest) return; try{ sciAC=sciAC||new (window.AudioContext||window.webkitAudioContext)(); const seq={click:[[880,.06]],happy:[[523,.1],[659,.1],[784,.16]],worried:[[330,.18],[247,.25]],celebrate:[[523,.1],[659,.1],[784,.1],[1047,.25]],hello:[[660,.08],[880,.12]]}[kind]||[[600,.1]]; let t=sciAC.currentTime;
+  seq.forEach(([f,d])=>{ const o=sciAC.createOscillator(), g=sciAC.createGain(); o.type='square'; o.frequency.value=f; g.gain.setValueAtTime(.06,t); g.gain.exponentialRampToValueAtTime(.001,t+d); o.connect(g).connect(sciAC.destination); o.start(t); o.stop(t+d+.02); t+=d*.9; }); }catch(e){} }
+$('sciMute').onclick=()=>{ SCI.muted=!SCI.muted; $('sciMute').textContent=SCI.muted?'🔇':'🔊'; sciSave(); };
+function sciSay(text,ms=6000){ document.querySelectorAll('.sciSay').forEach(x=>x.remove()); if(SCI.open) return; const d=document.createElement('div'); d.className='sciSay'; d.textContent=text; document.body.appendChild(d); const p=SCI.pos; const w=250; d.style.left=Math.max(8,Math.min(innerWidth-w-8,p.x>innerWidth/2?p.x-w+40:p.x+60))+'px'; d.style.top=Math.max(60,p.y-d.offsetHeight-6)+'px'; d.onclick=()=>sciOpen(true); setTimeout(()=>d.remove(),ms); }
+AI.onState=(st,ans)=>{ if(st==='thinking') sciMood('thinking'); else if(st==='error'){ sciMood('worried'); sciBeep('worried'); } else if(st==='answered'){ sciMood('happy',1500); sciSpeak(ans); sciHighlight(); if(!SCI.open){ $('sciBadge').textContent='1'; $('sciBadge').style.display='block'; } } };
+// program results drive moods
+const _ow2=outWrite; outWrite=function(s){ const r=_ow2(s); if(String(s).startsWith('\u0000ERR')&&SCI.mood!=='worried'){ sciMood('worried',3500); sciBeep('worried'); sciSay('Uh-oh, an error! Tap me and I will help fix it.'); } return r; };
+const _rtS2=RT.start; RT.start=function(...a){ const r=_rtS2.apply(this,a); setTimeout(()=>{ if(RT.running&&!AI.lastErr){ const bad=aiCheck().filter(x=>x.lvl==='bad'); if(bad.length){ sciMood('worried',3000); if(/Short circuit/.test(bad[0].t)) sciSay('Careful! '+bad[0].t); } else { sciMood('happy',1800); sciBeep('happy'); } } },2500); return r; };
+// ---------- greeting + first run ----------
+setTimeout(()=>{ sciBeep('hello'); sciMood('happy',1400); sciSay("Hi! I'm CirkitScientist 🔬 Drag me anywhere. Tap me for help with code, wiring or robots!",7000); },1500);
+function sciFirstRun(){ if(AI.level||$('aiLog').querySelector('.sciLvlAsk')) return; const d=aiAdd('s','**Hello! Before we start – who is using CirkitBot?** I will explain things at the right level.'); d.classList.add('sciLvlAsk'); d.insertAdjacentHTML('beforeend','<div class="sciRow"><button class="sciBtn" data-l="kid">Kid (8–12)</button><button class="sciBtn" data-l="teen">Teen</button><button class="sciBtn" data-l="hobbyist">Hobbyist / adult</button></div>');
+  d.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{ sciSetLevel(b.dataset.l); d.querySelector('.sciRow').remove(); aiAdd('s',AI.learn?'Great! **Learning mode is on** – I will give a hint first and explain every line. You can change this in ⚙ Settings.':'Great! Learning mode is off – I will get straight to the fix. Turn it on any time in ⚙ Settings.'); }); }
+function sciSetLevel(l){ AI.level=l; AI.learn=l!=='hobbyist'; try{ localStorage.setItem('cbot.level',l); localStorage.setItem('cbot.learn',AI.learn?'1':'0'); }catch(e){} $('sciLvl').value=l; $('sciLearn').checked=AI.learn; }
+// ---------- settings ----------
+$('sciSet').onclick=()=>{ $('sciSetP').classList.toggle('on'); $('sciChalP').classList.remove('on'); };
+$('sciLvl').value=AI.level||'hobbyist'; $('sciLearn').checked=AI.learn; $('sciSpeak').checked=SCI.speak; $('sciVoice').value=SCI.voice;
+$('sciLvl').onchange=()=>{ AI.level=$('sciLvl').value; try{ localStorage.setItem('cbot.level',AI.level); }catch(e){} };
+$('sciLearn').onchange=()=>{ AI.learn=$('sciLearn').checked; try{ localStorage.setItem('cbot.learn',AI.learn?'1':'0'); }catch(e){} };
+$('sciSpeak').onchange=()=>{ SCI.speak=$('sciSpeak').checked; sciSave(); if(!SCI.speak) speechSynthesis&&speechSynthesis.cancel(); };
+$('sciVoice').onchange=()=>{ SCI.voice=$('sciVoice').value; sciSave(); sciSpeak('Hello! This is my voice.',true); };
+// ---------- voice out / in ----------
+function sciSpeak(text,force){ if((!SCI.speak&&!force)||!window.speechSynthesis||!text) return; const t=String(text).replace(/```[\s\S]*?```/g,' (code shown on screen) ').replace(/[*#`_>]/g,'').slice(0,900); speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(t);
+  u.lang=/[ऀ-ॿ]/.test(t)?'hi-IN':/[ఀ-౿]/.test(t)?'te-IN':/[஀-௿]/.test(t)?'ta-IN':(navigator.language||'en-IN'); const vs=speechSynthesis.getVoices().filter(v=>v.lang&&v.lang.slice(0,2)===u.lang.slice(0,2));
+  const pick=re=>vs.find(v=>re.test(v.name)); if(SCI.voice==='female') u.voice=pick(/female|zira|samantha|heera|veena|google.*(uk english female|हिन्दी)|susan|karen|moira/i)||vs[0]||null; else if(SCI.voice==='male') u.voice=pick(/male|david|daniel|ravi|rishi|alex|george|mark/i)||vs[1]||vs[0]||null; else { u.voice=vs[0]||null; u.pitch=.25; u.rate=.92; }
+  speechSynthesis.speak(u); }
+$('sciMic').onclick=()=>{ const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR){ aiAdd('s','Speaking is not supported in this browser. Try Chrome or Edge.'); return; } const r=new SR(); r.lang=navigator.language||'en-IN'; r.interimResults=false; $('sciMic').textContent='🔴';
+  r.onresult=e=>{ const t=e.results[0][0].transcript; $('aiText').value=t; aiSend(); }; r.onend=()=>{ $('sciMic').textContent='🎤'; }; r.onerror=e=>{ $('sciMic').textContent='🎤'; if(e.error!=='no-speech') aiAdd('s','Microphone problem: '+e.error+'. Check that the browser may use the microphone.'); }; r.start(); };
+// ---------- photos of real circuits ----------
+function sciTakeImage(file){ if(!file||!/^image\//.test(file.type)) return; const fr=new FileReader(); fr.onload=()=>{ const im=new Image(); im.onload=()=>{ const sc=Math.min(1,1024/Math.max(im.width,im.height)); const c=document.createElement('canvas'); c.width=Math.round(im.width*sc); c.height=Math.round(im.height*sc); c.getContext('2d').drawImage(im,0,0,c.width,c.height); AI.pendingImage=c.toDataURL('image/jpeg',.85);
+  const d=aiAdd('s','**Photo added.** Press Send (or type a question) and I will read the circuit, find mistakes and rebuild it on the bench.'+(AI.engine==='quick'?'\n\nPhotos need the Free AI or Claude – change the AI menu above.':'')); d.insertAdjacentHTML('beforeend',`<img class="sciThumb" alt="Your circuit photo" src="${AI.pendingImage}">`); if(!$('aiText').value) $('aiText').value='Read my circuit photo: find mistakes and rebuild it.'; }; im.src=fr.result; }; fr.readAsDataURL(file); }
+$('sciPic').onclick=()=>$('sciFile').click(); $('sciFile').onchange=e=>{ sciTakeImage(e.target.files[0]); e.target.value=''; };
+$('aiText').addEventListener('paste',e=>{ const it=[...(e.clipboardData||{}).items||[]].find(i=>i.type.startsWith('image/')); if(it){ e.preventDefault(); sciTakeImage(it.getAsFile()); } });
+// ---------- privacy note + engine availability ----------
+function sciNote(){ const e=AI.engine; $('sciNote').textContent=e==='claude'?'Privacy: with Claude, your messages, code and photos are sent to Anthropic.':e==='local'?(navigator.gpu?'Privacy: the free AI runs on this computer – your chats and photos stay here.':'This device cannot run the free AI. Please use CirkitBot on a computer with Chrome or Edge for the full AI. The built-in checker still works.'):'Privacy: the built-in checker runs on this computer – nothing is sent anywhere.'; }
+const _intro=aiIntro; aiIntro=function(){ _intro(); try{ sciNote(); }catch(e){} };
+$('aiEng').addEventListener('change',()=>{ sciNote(); if(AI.engine==='local') sciPreload(); }); sciNote();
+// auto-download the free AI when the site opens (computers with WebGPU only)
+function sciPreload(){ if(AI.engine!=='local'||!navigator.gpu||AI.llm||AI.llmP) return; let bar=document.querySelector('.sciBar'); if(!bar){ bar=document.createElement('div'); bar.className='sciBar'; bar.innerHTML='<span>CirkitScientist is getting smarter…</span><i><b></b></i>'; document.body.appendChild(bar); }
+  AI.onProgress=p=>{ const b=bar.querySelector('b'); if(b) b.style.width=Math.round((p.progress||0)*100)+'%'; bar.querySelector('span').textContent=p.progress>=1?'Free AI ready ✓':'Downloading free AI… '+Math.round((p.progress||0)*100)+'%'; if(p.progress>=1) setTimeout(()=>bar.remove(),3000); };
+  aiLoadLocal(null,false).catch(e=>{ bar.querySelector('span').textContent='Free AI could not load here – using the built-in checker.'; setTimeout(()=>bar.remove(),6000); }); }
+setTimeout(sciPreload,2500);
+// ---------- highlight problem parts on the bench ----------
+function sciHighlight(){ document.querySelectorAll('.part.aibad').forEach(g=>g.classList.remove('aibad')); const bad=aiCheck().filter(x=>x.lvl==='bad'); const ids=new Set(); bad.forEach(x=>{ (x.t.match(/#(\d+)/g)||[]).forEach(m=>ids.add(+m.slice(1))); if(/Short circuit/.test(x.t)) aiBoards().forEach(b=>ids.add(b.uid)); if(/nothing is wired to/.test(x.t)) aiBoards().forEach(b=>ids.add(b.uid)); });
+  ids.forEach(id=>{ const g=document.querySelector(`#benchC .part[data-uid="${id}"]`)||document.querySelector(`.part[data-uid="${id}"]`); if(g) g.classList.add('aibad'); }); clearTimeout(SCI.hlT); SCI.hlT=setTimeout(()=>document.querySelectorAll('.part.aibad').forEach(g=>g.classList.remove('aibad')),15000); }
+// ---------- applying answers: breadboard choice, animated build, self-test ----------
+const _apply=aiApply; aiApply=function(kind,text,btn){ if(kind!=='cirkit'){ _apply(kind,text,btn); sciSelfTest(); return; }
+  let plan; try{ plan=JSON.parse(text); }catch(e){ aiAdd('s','That circuit plan has a mistake in it, so I cannot place it. Ask me to try again.'); return; }
+  const small=(plan.parts||[]).filter(np=>{ const id=aiFindPart(np.name); return id>=0&&!BOARD[CAT[id].k]&&CAT[id].k!=='tft'; }).length;
+  if(!small||plan.robot){ sciBuild(plan,false,btn); return; }
+  const d=aiAdd('s','**How should I build it?**'); d.insertAdjacentHTML('beforeend','<div class="sciRow"><button class="sciBtn" data-b="1">On a breadboard (like real life)</button><button class="sciBtn alt" data-b="0">Direct wires (simpler)</button></div>');
+  d.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{ d.querySelector('.sciRow').remove(); sciBuild(plan,b.dataset.b==='1',btn); }); };
+async function sciBuild(plan,useBB,btn){ const wait=ms=>new Promise(r=>setTimeout(r,ms)); pushUndo(); if(RT.running) RT.stop(); if(btn){ btn.textContent='Building…'; btn.disabled=true; }
+  if(plan.robot){ const R=P.robot; if(plan.robot.ctrl&&CTRLS[plan.robot.ctrl]) R.ctrl=plan.robot.ctrl; if(plan.robot.arena) R.arena=plan.robot.arena; setBench('robot'); if(plan.robot.type&&RTYPES[plan.robot.type]) setRType(plan.robot.type); try{ renderPanel(); rebuild3D(); }catch(e){} }
+  else if(P.bench!=='circuit') setBench('circuit');
+  sciMood('thinking'); const made={}, warn=[], onBB={}; const nb=P.parts.filter(p=>p.k!=='bb'); const maxX=nb.length?Math.max(...nb.map(p=>p.x+(BOARD[p.k]?BOARD[p.k].w:40))):-300; let n=0, B=null, col=3;
+  (plan.remove||[]).forEach(r=>{ const uid=+String(r).replace('#',''); P.parts=P.parts.filter(p=>p.uid!==uid); P.wires=P.wires.filter(w=>w.a.uid!==uid&&w.b.uid!==uid); });
+  const redraw=()=>{ topoDirty=true; renderParts(true); renderWires(); };
+  if(!plan.robot) for(const np of (plan.parts||[])){ const id=aiFindPart(np.name); if(id<0){ warn.push('Part not found: '+np.name); continue; } const k=CAT[id].k, isB=!!BOARD[k];
+    let x=np.x!=null?np.x:isB?Math.min(-320,maxX>-300?-320:-320):Math.max(maxX+60,140)+(n%4)*130, y=np.y!=null?np.y:isB?-20:60+Math.floor(n/4)*170;
+    if(isB&&P.parts.some(p=>BOARD[p.k]&&Math.abs(p.x-x)<60&&Math.abs(p.y-y)<60)) y+=300;
+    const p=mkPart(id,x,y,0,{}); P.parts.push(p); made[np.id]=p;
+    if(useBB&&!isB&&k!=='tft'){ const pins=partPins(p); const ys=new Set(pins.map(q=>q.y)); if(pins.length>=2&&pins.length<=4&&ys.size===1){ if(!B){ B=mkPart(byName(N.bb),Math.max(maxX+60,120),20,0,{}); P.parts.unshift(B); redraw(); await wait(250); } const xs=pins.map(q=>q.x).sort((a,b)=>a-b); const span=Math.round((xs[xs.length-1]-xs[0])/10);
+        if(col+span<=29){ const first=pins.find(q=>q.x===xs[0]); at(p,first.n,B,'e'+col); onBB[p.uid]={}; pins.forEach(q=>{ onBB[p.uid][q.n]=col+Math.round((q.x-xs[0])/10); }); col+=span+2; } } }
+    if(!isB) n++; redraw(); sciBeep('click'); await wait(320); }
+  const used={}; const holeFor=(uid,pin)=>{ const c=onBB[uid]&&onBB[uid][pin]; if(c==null) return null; used[c]=(used[c]||0)+1; const row='abcd'[(used[c]-1)%4]; return {uid:B.uid,pin:row+c}; };
+  const ref=s=>{ s=String(s); const i=s.lastIndexOf('.'); const who=s.slice(0,i), pin=s.slice(i+1); const p=who.startsWith('#')?P.parts.find(q=>q.uid===+who.slice(1)):made[who]; if(!p){ warn.push('Unknown part '+who); return null; } const pn=partPins(p).find(q=>q.n===pin)||partPins(p).find(q=>q.n.toLowerCase()===pin.toLowerCase())||partPins(p).find(q=>(q.label||'').toLowerCase()===pin.toLowerCase()); if(!pn){ warn.push(`${p.name.split(' ')[0]} has no pin ${pin}`); return null; } return holeFor(p.uid,pn.n)||{uid:p.uid,pin:pn.n}; };
+  if(!plan.robot) for(const [a,b] of (plan.wires||[])){ const A=ref(a), Bp=ref(b); if(A&&Bp){ P.wires.push({id:Math.random(),a:A,b:Bp,c:aiWireColor(String(a),String(b))}); redraw(); await wait(170); } }
+  updateTargets&&updateTargets(); setTimeout(fitView,60); changed();
+  if(plan.code&&plan.code.text){ if(/py/.test(plan.code.lang||'')){ P.code.files[P.code.cur||'main.py']=plan.code.text; CM.py&&CM.py.set(plan.code.text); } else { P.code.ino=plan.code.text; P.code.ardSrc='ino'; CM.ino&&CM.ino.set(plan.code.text); } }
+  if(btn) btn.textContent='Built ✓'; aiAdd('s',(warn.length?'Some items could not be placed:\n'+warn.map(w=>'- '+w).join('\n')+'\n\n':'')+`Built **${Object.keys(made).length}** parts and **${(plan.wires||[]).length}** wires${B?' on a breadboard':''}. Press Undo (Ctrl+Z) to take it back.`);
+  if(plan.code&&plan.code.text||plan.robot) sciSelfTest(); else sciMood('happy'); }
+function sciSelfTest(){ setTimeout(async()=>{ if(RT.running) RT.stop(); await new Promise(r=>setTimeout(r,200)); aiAdd('s','🧪 Testing it for you – running the program for 3 seconds…'); sciMood('thinking'); void RT.start(); await new Promise(r=>setTimeout(r,3200));
+  const err=AI.lastErr.trim(); const bad=aiCheck().filter(x=>x.lvl==='bad'); if(err){ RT.running&&RT.stop(); sciMood('worried',4000); sciBeep('worried'); const d=aiAdd('s','**Test result: ✗ it stopped with an error.**\n'+err.split('\n').slice(-2).join(' ')); d.insertAdjacentHTML('beforeend','<div class="sciRow"><button class="sciBtn">Fix it for me</button></div>'); d.querySelector('button').onclick=()=>aiQuick('fix'); }
+  else if(bad.length){ sciMood('worried',3000); aiAdd('s','**Test result: it runs, but I see wiring problems:**\n'+bad.map(x=>'- '+x.t).join('\n')); sciHighlight(); }
+  else { sciMood('happy'); sciBeep('happy'); aiAdd('s','**Test result: ✓ it runs with no errors!** It is still running so you can watch it. Press Stop when you are done.'); } },300); }
+// ---------- explain a part when clicked (inspector button) ----------
+const _ri4=renderInsp; renderInsp=function(){ _ri4(); const box=$('insp'); if(box.style.display==='none'||!sel||sel.t!=='part') return; const p=P.parts.find(q=>q.uid===sel.id); if(!p) return; const acts=box.querySelector('.acts'); if(!acts||box.querySelector('#sciExplain')) return;
+  acts.insertAdjacentHTML('beforebegin','<div class="row"><button class="btn" id="sciExplain" style="flex:1;border-color:#d9480f;font-weight:700">🔬 Ask CirkitScientist about this part</button></div>'); $('sciExplain').onclick=()=>{ sciOpen(true); aiSend(`Explain the part #${p.uid} (${p.name}): what it does, what each pin is for (${partPins(p).map(q=>q.n).join(', ')}), how to wire it in CirkitBot, and a tiny example.`); }; };
+// ---------- chats saved with the project ----------
+const _ser=serialize; serialize=function(){ const o=_ser(); o.aiChat=AI.msgs.slice(-40); return o; };
+const _deser=deserialize; deserialize=function(o){ const r=_deser(o); if(o&&o.aiChat){ AI.msgs=o.aiChat.slice(); $('aiLog').innerHTML=''; AI.msgs.forEach(m=>aiAdd(m.role==='user'?'u':'a',m.content)); } else if(o&&o.parts&&!o.keepChat){ /* example loads keep the current chat */ } return r; };
+try{ const s=localStorage.getItem('cbot.autosave'); if(s){ const o=JSON.parse(s); if(o.aiChat&&o.aiChat.length){ AI.msgs=o.aiChat.slice(); $('aiLog').innerHTML=''; aiAdd('s','*Your earlier chat with CirkitScientist:*'); AI.msgs.forEach(m=>aiAdd(m.role==='user'?'u':'a',m.content)); } } }catch(e){}
+// ---------- tutor: endless challenges, stars, points, badges ----------
+const TOPICS={leds:'LEDs & lights',inputs:'Buttons & sensors',motors:'Motors & servos',screens:'Screens',sound:'Sound',robots:'Robots'};
+const LEVELS={beginner:'Beginner',intermediate:'Intermediate',advanced:'Advanced',expert:'Expert'};
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1)), spick=a=>a[Math.floor(Math.random()*a.length)];
+function sciTemplate(topic,level){ const L=Object.keys(LEVELS).indexOf(level); const ms=spick([200,300,500,750,1000]); const col=spick(['red','green','yellow','blue']);
+  const T={leds:[()=>({title:`Blink a ${col} LED`,task:`Make one ${col} LED blink: on for ${ms} ms, off for ${ms} ms, forever.`,hint:'Use pinMode, digitalWrite and delay. Don’t forget the 220Ω resistor!',needs:{led:1,res:1},test:'led_blink'}),
+      ()=>({title:`Traffic light`,task:`Build a traffic light with red, yellow and green LEDs: green ${rnd(2,4)} s, yellow 1 s, red ${rnd(2,4)} s.`,hint:'Three LEDs, three resistors, three pins.',needs:{led:3,res:3},test:'led_blink'}),
+      ()=>({title:`Knight Rider`,task:`Make ${rnd(4,6)} LEDs light up one after another, back and forth, like a scanner.`,hint:'Use a for loop and an array of pin numbers.',needs:{led:4,res:4},test:'led_blink'}),
+      ()=>({title:`Dimmer`,task:`Fade an LED smoothly from off to full brightness and back using PWM.`,hint:'analogWrite works on pins with a ~ sign, like 9 or 10.',needs:{led:1,res:1},test:'led_blink'})],
+    inputs:[()=>({title:'Push to light',task:'Turn an LED on only while a button is held down.',hint:'Use INPUT_PULLUP and wire the button to GND.',needs:{led:1,btn:1},test:'none'}),
+      ()=>({title:'Toggle switch',task:'Each press of the button toggles the LED on or off (and stays that way).',hint:'Remember the last button state and look for a change.',needs:{led:1,btn:1},test:'none'}),
+      ()=>({title:'Parking sensor',task:`Use an HC-SR04: print the distance, and turn on an LED when something is closer than ${rnd(10,40)} cm.`,hint:'pulseIn(echoPin, HIGH) / 58 gives centimetres.',needs:{us:1,led:1},test:'none'}),
+      ()=>({title:'Light meter',task:'Read a potentiometer or light sensor and show the value in the Serial Monitor every 200 ms.',hint:'analogRead gives 0–1023 on an Uno.',needs:{},test:'none'})],
+    motors:[()=>({title:'Servo sweep',task:`Sweep a servo from 0° to ${spick([90,120,180])}° and back, slowly.`,hint:'#include <Servo.h>, then servo.attach(pin) and servo.write(angle).',needs:{servo:1},test:'servo_move'}),
+      ()=>({title:'Knob servo',task:'Turn a potentiometer to move a servo to the same angle.',hint:'map(analogRead(A0), 0, 1023, 0, 180).',needs:{servo:1,pot:1},test:'none'}),
+      ()=>({title:'Motor driver',task:'Use an L298N to spin a DC motor forward 2 s, stop 1 s, backward 2 s.',hint:'Two direction pins and one speed (PWM) pin.',needs:{l298n:1},test:'none'})],
+    screens:[()=>({title:'Hello screen',task:'Show your name in big letters on a TFT or OLED screen.',hint:'Try the TFT examples in the Examples menu for the wiring.',needs:{},test:'screen'}),
+      ()=>({title:'Touch counter',task:'Make a touch screen count how many times it was tapped and show the number.',hint:'TouchScreen getPoint() or tft.getTouch(&x,&y).',needs:{tft:1},test:'screen'})],
+    sound:[()=>({title:'Doorbell',task:'Play a two-tone "ding-dong" on a buzzer when a button is pressed.',hint:'tone(pin, frequency, duration).',needs:{btn:1},test:'none'}),
+      ()=>({title:'Melody',task:`Play a short melody of at least ${rnd(5,8)} notes on a buzzer.`,hint:'Put the notes in an array.',needs:{},test:'none'})],
+    robots:[()=>({title:'Square drive',task:'On the Robot bench, drive the rover in a square: forward, turn 90°, four times.',hint:'Use the robot helpers like forward(), turnLeft() and delay().',needs:{},bench:'robot',test:'none'}),
+      ()=>({title:'Line follower',task:'Make the rover follow the black line in the Line arena.',hint:'Read the two line sensors and steer towards the line.',needs:{},bench:'robot',test:'none'}),
+      ()=>({title:'Wall dodger',task:'Make the rover drive forward and turn away when the distance sensor sees a wall closer than 20 cm.',hint:'Check the distance in loop() before moving.',needs:{},bench:'robot',test:'none'})]};
+  const list=T[topic]; const c=list[Math.min(list.length-1,Math.max(0,L+rnd(-1,1)))](); if(L>=2) c.task+=' '+spick(['Also print what is happening to the Serial Monitor.','Use a function for the repeated part.','Do it without delay() – use millis().','Add a button that pauses and resumes it.']); if(L>=3) c.task+=' Keep the code tidy and comment every part.'; return Object.assign(c,{topic,level}); }
+async function sciNewChallenge(topic,level){ const box=$('sciChalP'); box.innerHTML='<p><b>Thinking up a challenge…</b></p>'; sciMood('thinking'); let c=null;
+  if(AI.engine==='claude'&&AI.key||AI.engine==='local'&&navigator.gpu&&AI.llm){ try{ const prompt=`Invent ONE new CirkitBot challenge. Topic: ${TOPICS[topic]}. Level: ${LEVELS[level]}. The user has already done: ${SCI.tutor.done.slice(-10).map(d=>d.title).join('; ')||'nothing yet'}. Reply with ONLY a JSON object: {"title":"short","task":"what to build and make it do, 1-3 sentences","hint":"one helpful hint","needs":{"led":0,"res":0,"btn":0,"servo":0,"us":0,"pot":0,"tft":0},"bench":"circuit or robot","test":"led_blink|servo_move|screen|none"}. Use the same language the user writes in if known.`;
+      const hist=[{role:'user',content:prompt}]; let txt=''; const sink=t=>{ txt=t; }; txt=AI.engine==='claude'?await aiClaude(hist,sink):await aiLocal('local',hist,sink,()=>{}); const m=txt.match(/\{[\s\S]*\}/); if(m){ c=JSON.parse(m[0]); Object.keys(c.needs||{}).forEach(k=>{ if(!c.needs[k]) delete c.needs[k]; }); c.topic=topic; c.level=level; } }catch(e){ c=null; } }
+  if(!c) c=sciTemplate(topic,level); SCI.tutor.cur=c; sciSave(); sciMood('idle'); sciRenderTutor(); }
+function sciRenderTutor(){ const t=SCI.tutor, box=$('sciChalP'); const c=t.cur;
+  box.innerHTML=`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>⭐ ${t.stars} stars</b><b>🏅 ${t.points} points</b><b>✔ ${t.done.length} done</b></div>
+   <div class="sciRow"><select id="tTopic">${Object.entries(TOPICS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><select id="tLevel">${Object.entries(LEVELS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><button class="sciBtn" id="tNew">New challenge</button></div>
+   ${c?`<div class="sciCard"><h4>🏆 ${esc(c.title)} <small>(${LEVELS[c.level]||''} · ${TOPICS[c.topic]||''})</small></h4><div>${esc(c.task)}</div><div class="sciRow"><button class="sciBtn" id="tCheck">Check my work</button><button class="sciBtn alt" id="tHint">Hint</button><button class="sciBtn alt" id="tHelp">Help me</button></div><div id="tOut"></div></div>`:'<p>Pick a topic and level, then press <b>New challenge</b>. I will invent a new one every time!</p>'}
+   ${t.badges.length?'<div class="sciBadges"><b>Badges:</b> '+t.badges.map(b=>'<span>'+esc(b)+'</span>').join('')+'</div>':''}`;
+  if(c){ $('tTopic').value=c.topic||'leds'; $('tLevel').value=c.level||'beginner'; $('tHint').onclick=()=>{ $('tOut').innerHTML='<p>💡 '+esc(c.hint||'Think about which pins you need, then build it step by step.')+'</p>'; }; $('tHelp').onclick=()=>{ $('sciChalP').classList.remove('on'); aiSend(`I am doing the challenge "${c.title}": ${c.task} Help me with the next step, but do not give the whole answer yet.`); }; $('tCheck').onclick=sciCheckChallenge; }
+  $('tNew').onclick=()=>sciNewChallenge($('tTopic').value,$('tLevel').value); }
+$('sciChal').onclick=()=>{ $('sciChalP').classList.toggle('on'); $('sciSetP').classList.remove('on'); sciRenderTutor(); };
+async function sciCheckChallenge(){ const c=SCI.tutor.cur; if(!c) return; const out=$('tOut'); const lines=[]; let ok=true; out.innerHTML='<p><b>Checking…</b> running your project for 3 seconds.</p>'; sciMood('thinking');
+  const want=c.bench||'circuit'; if(want!==P.bench){ lines.push(`✗ This challenge is on the ${want} bench.`); ok=false; }
+  const kmap={led:['led','rgb'],res:['res'],btn:['btn','sw','toggle'],servo:['servo'],us:['us'],pot:['pot'],tft:['tft','oled','lcdi2c'],l298n:['l298n']};
+  for(const [k,nreq] of Object.entries(c.needs||{})){ const have=P.parts.filter(p=>(kmap[k]||[k]).includes(p.k)).length; if(have<nreq){ lines.push(`✗ Needs ${nreq} × ${k} – you have ${have}.`); ok=false; } }
+  const bad=aiCheck().filter(x=>x.lvl==='bad'); bad.forEach(x=>lines.push('✗ '+x.t)); if(bad.length) ok=false;
+  if(RT.running) RT.stop(); await new Promise(r=>setTimeout(r,200)); const seen={led:new Map(),servo:new Set(),screen:false}; void RT.start();
+  const iv=setInterval(()=>{ P.parts.forEach(p=>{ if(p.k==='led'){ const prev=seen.led.get(p.uid); const on=!!p.st.on; if(!prev) seen.led.set(p.uid,{last:on,changes:0}); else if(prev.last!==on){ prev.last=on; prev.changes++; } } if(p.k==='servo') seen.servo.add(Math.round(p.st.angle||p.st.ang||0)); if(p.k==='tft'&&p.st.url) seen.screen=true; if((p.k==='oled'||p.k==='lcdi2c')&&p.st&&JSON.stringify(p.st).length>40) seen.screen=true; }); },80);
+  await new Promise(r=>setTimeout(r,3000)); clearInterval(iv); const err=AI.lastErr.trim(); if(err){ lines.push('✗ The program stopped with an error: '+err.split('\n').pop()); ok=false; }
+  if(c.test==='led_blink'&&![...seen.led.values()].some(v=>v.changes>=2)){ lines.push('✗ No LED was blinking during the test.'); ok=false; } if(c.test==='servo_move'&&seen.servo.size<2){ lines.push('✗ The servo did not move.'); ok=false; } if(c.test==='screen'&&!seen.screen){ lines.push('✗ Nothing appeared on a screen.'); ok=false; }
+  if(ok) lines.push('✓ Automatic test passed.');
+  let aiPass=null; if(AI.engine==='claude'&&AI.key||AI.engine==='local'&&navigator.gpu&&AI.llm){ try{ let txt=''; const sink=t=>{ txt=t; }; const hist=[{role:'user',content:`CHALLENGE: "${c.title}" – ${c.task}\nAutomatic checks: ${lines.join(' | ')}\nLook at the bench and code below. Did the user complete the challenge? Start your reply with exactly PASS or FAIL on its own line, then 1-3 short, encouraging sentences (in the user's language).\n\n--- CURRENT BENCH ---\n${aiContext()}`}]; txt=AI.engine==='claude'?await aiClaude(hist,sink):await aiLocal('local',hist,sink,()=>{}); aiPass=/^\s*PASS/i.test(txt); lines.push((aiPass?'✓ ':'✗ ')+'CirkitScientist says: '+txt.replace(/^\s*(PASS|FAIL)\s*/i,'').trim()); }catch(e){} }
+  const passed=ok&&aiPass!==false; let stars=0; if(passed){ stars=ok&&aiPass?3:2; if(aiPass===null&&ok) stars=3; }
+  out.innerHTML='<p>'+lines.map(esc).join('<br>')+'</p>'+(passed?`<p><b>🎉 Challenge complete! +${stars} ⭐</b></p>`:'<p><b>Not yet – fix the ✗ items and check again. You can do it!</b></p>');
+  if(passed){ const t=SCI.tutor; const lvlMul={beginner:1,intermediate:2,advanced:3,expert:4}[c.level]||1; t.stars+=stars; t.points+=stars*10*lvlMul; t.done.push({title:c.title,topic:c.topic,level:c.level,stars,when:Date.now()});
+    const newB=[]; const give=b=>{ if(!t.badges.includes(b)){ t.badges.push(b); newB.push(b); } }; give('First Spark ⚡'); if(t.done.length>=3) give('Hat-trick 🎩'); if(t.done.length>=10) give('Perfect 10 🔟'); if(t.done.length>=25) give('Master Maker 🛠️');
+    const byTopic=t.done.filter(d=>d.topic===c.topic).length; if(byTopic>=3) give(`${TOPICS[c.topic]} Master 🏅`); if(c.level==='advanced'||c.level==='expert') give('Level Up 🚀'); if(c.topic==='robots') give('Robot Wrangler 🤖'); if(stars===3) give('Three Stars ⭐⭐⭐');
+    sciSave(); sciMood('celebrate',2600); sciBeep('celebrate'); if(newB.length) out.insertAdjacentHTML('beforeend','<p><b>New badge'+(newB.length>1?'s':'')+': '+newB.map(esc).join(', ')+'</b></p>'); t.cur=null; setTimeout(sciRenderTutor,4500); }
+  else { sciMood('worried',2500); } }
 </script>
 </body></html>
