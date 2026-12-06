@@ -4338,13 +4338,19 @@ async function aiClaude(messages,onText){ if(!AI.key) throw new Error('No API ke
   const rd=r.body.getReader(), dec=new TextDecoder(); let buf='', text='';
   for(;;){ const {done,value}=await rd.read(); if(done) break; buf+=dec.decode(value,{stream:true}); let i; while((i=buf.indexOf('\n'))>=0){ const line=buf.slice(0,i).trim(); buf=buf.slice(i+1); if(!line.startsWith('data:')) continue; try{ const ev=JSON.parse(line.slice(5)); if(ev.type==='content_block_delta'&&ev.delta&&ev.delta.text){ text+=ev.delta.text; onText(text); } if(ev.type==='error') throw new Error(ev.error&&ev.error.message||'stream error'); }catch(e){ if(e.message&&!/JSON/.test(e.message)) throw e; } } }
   return text; }
-async function aiPickModel(){ if(AI.pick) return AI.pick; const ad=await navigator.gpu.requestAdapter(); if(!ad) throw new Error('No graphics adapter found for the free AI.');
-  const f16=ad.features&&ad.features.has('shader-f16'); const mem=navigator.deviceMemory||4; const maxBuf=(ad.limits&&ad.limits.maxBufferSize)||0; let tier=0;
-  if(mem>=8&&maxBuf>=2**31) tier=2; else if(mem>=6||maxBuf>=2**30) tier=1; AI.pick={tier,suf:f16?'-q4f16_1-MLC':'-q4f32_1-MLC'}; return AI.pick; }
-async function aiLoadLocal(onStatus,vision){ if(!navigator.gpu) throw new Error('NOGPU'); AI.webllm=AI.webllm||await import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2/+esm');
+async function aiPickModel(){ if(AI.pick) return AI.pick; const ad=await navigator.gpu.requestAdapter({powerPreference:'high-performance'}); if(!ad) throw new Error('No graphics adapter found for the free AI.');
+  const f16=ad.features&&ad.features.has('shader-f16'); const mem=navigator.deviceMemory||4; let tier=0;
+  // 3B on strong laptops, 1.5B otherwise (7B is too heavy for most laptops and makes the page lag)
+  if(mem>=8&&f16&&!ad.isFallbackAdapter) tier=1; try{ const forced=localStorage.getItem('cbot.aitier'); if(forced!=null) tier=+forced; }catch(e){}
+  AI.pick={tier,suf:f16?'-q4f16_1-MLC':'-q4f32_1-MLC'}; return AI.pick; }
+const WEBLLM_URL='https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2/+esm';
+function aiWorker(){ const src=`import { WebWorkerMLCEngineHandler } from "${WEBLLM_URL}"; const h = new WebWorkerMLCEngineHandler(); self.onmessage = (m) => h.onmessage(m);`; return new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})),{type:'module'}); }
+async function aiLoadLocal(onStatus,vision){ if(!navigator.gpu) throw new Error('NOGPU'); AI.webllm=AI.webllm||await import(WEBLLM_URL);
   const key=vision?'vlm':'llm'; if(AI[key]) return AI[key]; if(AI[key+'P']) return AI[key+'P'];
   AI[key+'P']=(async()=>{ const pk=await aiPickModel(); const tries=vision?[AI_MODELS.vision+pk.suf]:AI_MODELS.tiers.slice(0,pk.tier+1).reverse().map(m=>m+pk.suf); let last;
-    for(const m of tries){ try{ onStatus&&onStatus('Getting '+m.split('-Instruct')[0]+' ready…'); const eng=await AI.webllm.CreateMLCEngine(m,{initProgressCallback:p=>{ AI.progress=p.progress; onStatus&&onStatus((p.text||'').replace(/\[.*?\]\s*/,'')); AI.onProgress&&AI.onProgress(p); }}); AI[key]=eng; AI[key+'Model']=m; AI.onProgress&&AI.onProgress({progress:1,text:'ready'}); return eng; }catch(e){ last=e; } }
+    for(const m of tries){ try{ onStatus&&onStatus('Getting '+m.split('-Instruct')[0]+' ready…'); const opts={initProgressCallback:p=>{ AI.progress=p.progress; onStatus&&onStatus((p.text||'').replace(/\[.*?\]\s*/,'')); AI.onProgress&&AI.onProgress(p); }};
+        let eng; try{ eng=await AI.webllm.CreateWebWorkerMLCEngine(aiWorker(),m,opts); }catch(we){ if(/not found|model/i.test(String(we&&we.message))) throw we; eng=await AI.webllm.CreateMLCEngine(m,opts); }
+        AI[key]=eng; AI[key+'Model']=m; AI.onProgress&&AI.onProgress({progress:1,text:'ready'}); return eng; }catch(e){ last=e; } }
     AI[key+'P']=null; throw last; })(); return AI[key+'P']; }
 async function aiLocal(size,messages,onText,onStatus){ if(!navigator.gpu) throw new Error('This browser cannot run the free AI (no WebGPU). Please use CirkitBot on a computer with a recent Chrome or Edge. Meanwhile the built-in checker answers below.');
   const img=AI.pendingImage; const eng=await aiLoadLocal(onStatus,!!img);
@@ -4398,10 +4404,10 @@ try{ const o=JSON.parse(localStorage.getItem('cbot.sci')||'{}'); Object.assign(S
 const sciSave=()=>{ try{ localStorage.setItem('cbot.sci',JSON.stringify({muted:SCI.muted,speak:SCI.speak,voice:SCI.voice,pos:SCI.pos})); localStorage.setItem('cbot.tutor',JSON.stringify(SCI.tutor)); }catch(e){} };
 // ---------- styles ----------
 document.head.insertAdjacentHTML('beforeend',`<style>
-#sciBot{position:fixed;z-index:60;width:96px;height:118px;cursor:grab;touch-action:none;user-select:none;filter:drop-shadow(0 6px 8px #0005)}
+#sciBot{position:fixed;z-index:60;width:96px;height:118px;cursor:grab;touch-action:none;user-select:none;contain:layout paint}
 #sciBot:active{cursor:grabbing}
 #sciBot svg{width:100%;height:100%;overflow:visible}
-#sciBot .bob{animation:sciBob 2.6s ease-in-out infinite;transform-origin:50% 100%}
+#sciBot .bob{animation:sciBob 2.6s ease-in-out 4;transform-origin:50% 100%;will-change:transform}
 @keyframes sciBob{50%{transform:translateY(-4px)}}
 #sciBot.happy .bob{animation:sciHop .5s ease-in-out 3}
 @keyframes sciHop{50%{transform:translateY(-14px)}}
@@ -4442,7 +4448,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 @media (max-width:700px){#sciWin{left:8px!important;right:8px;bottom:8px!important;top:auto!important;width:auto;height:70vh}}
 </style>`);
 // ---------- the robot (orange, lab coat, light-bulb antenna, flask) ----------
-const SCI_SVG=`<svg viewBox="0 0 100 124" aria-hidden="true"><g class="bob">
+const SCI_SVG=`<svg viewBox="0 0 100 124" aria-hidden="true"><ellipse cx="50" cy="121" rx="30" ry="3.5" fill="#0003"/><g class="bob">
  <line x1="50" y1="18" x2="50" y2="6" stroke="#5a2a0a" stroke-width="2.5"/><circle class="bulb" cx="50" cy="6" r="6" fill="#ffd43b" stroke="#a87b00" stroke-width="1.5"/><rect x="47" y="10.5" width="6" height="3" fill="#888"/>
  <rect x="16" y="18" width="68" height="50" rx="16" fill="#f77f00" stroke="#a84300" stroke-width="2.5"/>
  <rect x="10" y="34" width="8" height="16" rx="3" fill="#d9480f"/><rect x="82" y="34" width="8" height="16" rx="3" fill="#d9480f"/>
@@ -4522,7 +4528,7 @@ $('aiEng').addEventListener('change',()=>{ sciNote(); if(AI.engine==='local') sc
 function sciPreload(){ if(AI.engine!=='local'||!navigator.gpu||AI.llm||AI.llmP) return; let bar=document.querySelector('.sciBar'); if(!bar){ bar=document.createElement('div'); bar.className='sciBar'; bar.innerHTML='<span>CirkitScientist is getting smarter…</span><i><b></b></i>'; document.body.appendChild(bar); }
   AI.onProgress=p=>{ const b=bar.querySelector('b'); if(b) b.style.width=Math.round((p.progress||0)*100)+'%'; bar.querySelector('span').textContent=p.progress>=1?'Free AI ready ✓':'Downloading free AI… '+Math.round((p.progress||0)*100)+'%'; if(p.progress>=1) setTimeout(()=>bar.remove(),3000); };
   aiLoadLocal(null,false).catch(e=>{ bar.querySelector('span').textContent='Free AI could not load here – using the built-in checker.'; setTimeout(()=>bar.remove(),6000); }); }
-setTimeout(sciPreload,2500);
+setTimeout(()=>{ (window.requestIdleCallback||setTimeout)(()=>sciPreload(),{timeout:8000}); },6000);
 // ---------- highlight problem parts on the bench ----------
 function sciHighlight(){ document.querySelectorAll('.part.aibad').forEach(g=>g.classList.remove('aibad')); const bad=aiCheck().filter(x=>x.lvl==='bad'); const ids=new Set(); bad.forEach(x=>{ (x.t.match(/#(\d+)/g)||[]).forEach(m=>ids.add(+m.slice(1))); if(/Short circuit/.test(x.t)) aiBoards().forEach(b=>ids.add(b.uid)); if(/nothing is wired to/.test(x.t)) aiBoards().forEach(b=>ids.add(b.uid)); });
   ids.forEach(id=>{ const g=document.querySelector(`#benchC .part[data-uid="${id}"]`)||document.querySelector(`.part[data-uid="${id}"]`); if(g) g.classList.add('aibad'); }); clearTimeout(SCI.hlT); SCI.hlT=setTimeout(()=>document.querySelectorAll('.part.aibad').forEach(g=>g.classList.remove('aibad')),15000); }
