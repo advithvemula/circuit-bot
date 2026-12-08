@@ -5231,7 +5231,7 @@ const _ensB=ensureBlockly; ensureBlockly=async function(){ await _ensB(); const 
    {type:'mb_on_shake',message0:'on shake %1',args0:[{type:'input_statement',name:'DO'}],colour:'#d400d4'},
    {type:'mb_button',message0:'button %1 is pressed',args0:[{type:'field_dropdown',name:'B',options:[['A','A'],['B','B'],['A+B','AB']]}],output:'Boolean',colour:'#d400d4'},
    {type:'mb_accel',message0:'acceleration (mg) %1',args0:[{type:'field_dropdown',name:'A',options:[['x','x'],['y','y'],['z','z'],['strength','s']]}],output:'Number',colour:'#d400d4'},
-   {type:'mb_sensor',message0:'%1',args0:[{type:'field_dropdown',name:'S',options:[['compass heading (°)','mbHeading'],['temperature (°C)','mbTemperature'],['light level','mbLight'],['logo is pressed','mbLogo']]}],output:null,colour:'#d400d4'},
+   {type:'mb_sensor',message0:'%1',args0:[{type:'field_dropdown',name:'S',options:[['compass heading (°)','mbHeading'],['temperature (°C)','mbTemperature'],['light level','mbLight'],['sound level','mbSound'],['logo is pressed','mbLogo']]}],output:null,colour:'#d400d4'},
    {type:'mb_tone',message0:'play tone %1 for %2 ms',args0:[{type:'input_value',name:'F'},{type:'input_value',name:'MS'}],inputsInline:true,previousStatement:null,nextStatement:null,colour:'#e63022'},
    {type:'mb_dwrite',message0:'digital write pin P%1 to %2',args0:[{type:'field_dropdown',name:'P',options:['0','1','2','8','12','13','14','15','16'].map(n=>[n,n])},{type:'input_value',name:'V'}],inputsInline:true,previousStatement:null,nextStatement:null,colour:'#a80000'},
    {type:'mb_aread',message0:'analog read pin P%1',args0:[{type:'field_dropdown',name:'P',options:['0','1','2'].map(n=>[n,n])}],output:'Number',colour:'#a80000'}]);
@@ -6321,6 +6321,248 @@ void loop() {
 }
 `)]);
 $('exMenu').innerHTML=EXAMPLES.map((e,i)=>e[1]?`<button data-ex="${i}">${esc(e[0])}</button>`:`<h4>${esc(e[0])}</h4>`).join('');
+// ===================== LAPTOP HARDWARE AS SENSORS =====================
+// Webcam, microphone, keyboard, mouse/touchpad, game controller, magnet sensor and local weather
+// drive the simulated sensors directly. No switch: a sensor part on the bench uses the laptop.
+(function(){ const _ls=loadScript, cache={}; loadScript=function(src){ return cache[src]||(cache[src]=_ls(src).catch(e=>{ delete cache[src]; throw e; })); }; })();
+
+const LAP={ cam:{state:'off'}, mic:{state:'off',rms:0,floor:0.01,clap:0,clapT:0,knockT:0,prev:0,level255:0},
+  geo:{state:'off',temp:null,hum:null,t:0}, mag:{state:'off',val:0,base:null},
+  face:{state:'off',frac:0,t:0,busy:false}, img:{centre:0,whole:0,motion:0,prev:null},
+  keys:new Set(), ptrDown:false, mouse:{x:0.5,y:0.5,t:0}, uidsSeen:new Set(),
+  robotKey:(()=>{ try{ return localStorage.getItem('cbot.lap.robotKey')||'u'; }catch(e){ return 'u'; } })(),
+  pickFor:null, tiltDir:null, lastNeed:'' };
+const LAP_SOUND=['Sound level'], LAP_LOUD=['Loud'], LAP_KNOCK=['Vibration','Knock'], LAP_TOUCH=['Touched'], LAP_MAG=['Magnet near'];
+const lapLab=p=>(p.cp&&p.cp.label)||'';
+const lapCal=p=>p.props.lap||(p.props.lap={});
+function lapKeyName(k){ if(!k) return '—'; if(k===' '||k==='space') return 'Space'; if(k.length===1) return k.toUpperCase(); return k[0].toUpperCase()+k.slice(1); }
+function lapNormKey(e){ const c=e.code||''; let m;
+  if((m=c.match(/^Key([A-Z])$/))) return m[1].toLowerCase(); if((m=c.match(/^(?:Digit|Numpad)(\d)$/))) return m[1];
+  if(c==='Space') return 'space'; if(c==='Equal') return '='; if(c==='Minus'||c==='NumpadSubtract') return '-'; if(c==='NumpadAdd') return '+';
+  const k=e.key||''; return k===' '?'space':k.toLowerCase(); }
+
+// ---------- what each part uses ----------
+function lapRole(p){ if(P.bench!=='circuit') return null; const L=lapLab(p);
+  switch(p.k){
+    case 'ldr': return 'light'; case 'us': return 'face'; case 'ir': return 'obstacle'; case 'pir': return 'pir';
+    case 'pot': return 'pot'; case 'joy': return 'joy'; case 'btn': return 'key'; case 'sw': case 'toggle': return 'keyflip';
+    case 'line': return 'key'; case 'dht': case 'tempa': case 'ntc': return 'weather'; case 'imu': return 'tilt'; case 'microbit': return 'microbit';
+    case 'asens': return LAP_SOUND.includes(L)?'clap':null;
+    case 'dsens': return LAP_LOUD.includes(L)?'loud':LAP_KNOCK.includes(L)?'knock':LAP_TOUCH.includes(L)?'touch':LAP_MAG.includes(L)?'magnet':null; }
+  return null; }
+function lapNeeds(){ const n={cam:false,mic:false,geo:false,face:false,mag:false,parts:[]};
+  P.parts.forEach(p=>{ const r=lapRole(p); if(!r) return; n.parts.push(p);
+    if(r==='light'||r==='obstacle'||r==='microbit') n.cam=true; if(r==='face'||r==='obstacle'){ n.cam=true; n.face=true; }
+    if(r==='pir'&&(p.props.pirSrc||'cam')==='cam') n.cam=true;
+    if(r==='clap'||r==='loud'||r==='knock'||r==='microbit') n.mic=true;
+    if(r==='weather'||r==='microbit') n.geo=true; if(r==='magnet') n.mag=true; });
+  if(P.bench==='robot'&&LAP.keys.has(LAP.robotKey)){ n.cam=true; n.face=true; }
+  return n; }
+
+// ---------- errors: show and stop ----------
+function lapFail(dev,msg){ toast(msg); outErr('⚠ '+msg); if(RT.running) RT.stop(); }
+
+// ---------- devices ----------
+async function lapCamStart(){ if(LAP.cam.state==='on'||LAP.cam.state==='wait') return; LAP.cam.state='wait';
+  const ok=await camStart(); LAP.cam.state=ok?'on':'denied'; if(!ok) lapFail('cam','Webcam is blocked or missing – allow the camera in the address bar, then press Run again.'); }
+async function lapMicStart(){ if(LAP.mic.state==='on'||LAP.mic.state==='wait') return; LAP.mic.state='wait';
+  try{ const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    const ac=new (window.AudioContext||window.webkitAudioContext)(); const an=ac.createAnalyser(); an.fftSize=1024; ac.createMediaStreamSource(s).connect(an);
+    LAP.mic.stream=s; LAP.mic.ac=ac; LAP.mic.an=an; LAP.mic.buf=new Float32Array(an.fftSize); LAP.mic.state='on';
+    const res=()=>{ if(ac.state==='suspended') ac.resume(); }; res(); addEventListener('pointerdown',res); addEventListener('keydown',res);
+  }catch(e){ LAP.mic.state='denied'; lapFail('mic','Microphone is blocked or missing – allow the microphone in the address bar, then press Run again.'); } }
+function lapGeoStart(){ if(LAP.geo.state==='on'||LAP.geo.state==='wait') return; if(!navigator.geolocation){ LAP.geo.state='denied'; lapFail('geo','This browser cannot share your location for the weather.'); return; }
+  LAP.geo.state='wait'; navigator.geolocation.getCurrentPosition(pos=>{ LAP.geo.lat=pos.coords.latitude; LAP.geo.lon=pos.coords.longitude; LAP.geo.state='on'; lapWeather(); },
+    ()=>{ LAP.geo.state='denied'; lapFail('geo','Location is blocked – allow location in the address bar so temperature sensors can use your local weather.'); },{maximumAge:3600000,timeout:15000}); }
+async function lapWeather(){ if(LAP.geo.state!=='on') return; LAP.geo.t=Date.now();
+  try{ const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${LAP.geo.lat.toFixed(3)}&longitude=${LAP.geo.lon.toFixed(3)}&current=temperature_2m,relative_humidity_2m`);
+    const j=await r.json(); LAP.geo.temp=j.current.temperature_2m; LAP.geo.hum=j.current.relative_humidity_2m; }
+  catch(e){ lapFail('geo','Could not get your local weather – check the internet connection.'); } }
+function lapMagStart(){ if(LAP.mag.state!=='off') return; try{ if(!('Magnetometer' in window)) throw 0; const m=new Magnetometer({frequency:10});
+    m.onreading=()=>{ const v=Math.hypot(m.x,m.y,m.z); if(LAP.mag.base==null) LAP.mag.base=v; LAP.mag.val=v; }; m.onerror=()=>{ LAP.mag.state='none'; }; m.start(); LAP.mag.state='on'; }
+  catch(e){ LAP.mag.state='none'; } }
+async function lapFaceStart(){ if(LAP.face.state!=='off') return; LAP.face.state='wait';
+  try{ if(window.VIS&&VIS.models&&VIS.models.face){ LAP.face.model=VIS.models.face; }
+    else{ if(!window.tf) await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js'); if(!window.blazeface) await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.min.js'); LAP.face.model=await window.blazeface.load(); }
+    LAP.face.state='on'; }catch(e){ LAP.face.state='failed'; lapFail('face','Could not load face detection – check the internet connection.'); } }
+
+// ---------- watcher: start a device when a part that needs it is added ----------
+function lapWatch(){ const n=lapNeeds(); const fresh=n.parts.some(p=>!LAP.uidsSeen.has(p.uid)); n.parts.forEach(p=>LAP.uidsSeen.add(p.uid));
+  if(fresh){ ['cam','mic','geo'].forEach(d=>{ if(LAP[d].state==='denied') LAP[d].state='off'; }); }
+  if(n.cam) lapCamStart(); if(n.face&&LAP.cam.state==='on') lapFaceStart(); if(n.mic) lapMicStart(); if(n.geo) lapGeoStart(); if(n.mag) lapMagStart();
+  if(LAP.geo.state==='on'&&Date.now()-LAP.geo.t>600000) lapWeather();
+  lapDefaultKeys(n.parts); lapMotionTab(); }
+setInterval(lapWatch,500);
+
+// first buttons get Space, 1, 2, …; switches continue the sequence; line sensors L, magnets G, PIR key M
+function lapDefaultKeys(parts){ const used=new Set(P.parts.map(p=>p.props.key).filter(Boolean)); const seq=['space','1','2','3','4','5','6','7','8','9','0','q','w','e','r','t','y'];
+  parts.forEach(p=>{ const r=lapRole(p); if((r==='key'||r==='keyflip'||r==='magnet')&&!p.props.key){ const pref=p.k==='line'?'l':r==='magnet'?'g':null; const k=pref&&!used.has(pref)?pref:seq.find(s=>!used.has(s)); if(k){ p.props.key=k; used.add(k); } }
+    if(r==='pir'&&!p.props.pirKey) p.props.pirKey='m'; }); }
+
+// ---------- webcam image ----------
+const lapCv=document.createElement('canvas'); lapCv.width=80; lapCv.height=60; const lapCx=lapCv.getContext('2d',{willReadFrequently:true});
+function lapImage(){ const v=WCAM.video; if(!WCAM.on||!v||!v.videoWidth) return false; lapCx.drawImage(v,0,0,80,60); const d=lapCx.getImageData(0,0,80,60).data;
+  let c=0,cn=0,w=0,m=0; const prev=LAP.img.prev, g=new Uint8Array(4800);
+  for(let i=0,j=0;i<d.length;i+=4,j++){ const y=(d[i]*0.299+d[i+1]*0.587+d[i+2]*0.114)|0; g[j]=y; w+=y; const x=j%80, yy=(j/80)|0; if(x>=28&&x<52&&yy>=21&&yy<39){ c+=y; cn++; } if(prev) m+=Math.abs(y-prev[j]); }
+  LAP.img.centre=c/cn; LAP.img.whole=w/4800; LAP.img.motion=prev?m/4800:0; LAP.img.prev=g; return true; }
+async function lapFaces(){ if(LAP.face.state!=='on'||LAP.face.busy||!WCAM.on||!WCAM.video) return; if(performance.now()-LAP.face.t<200) return; LAP.face.busy=true;
+  try{ const v=WCAM.video; const f=await LAP.face.model.estimateFaces(v,false); let best=0; (f||[]).forEach(o=>{ const w=(o.bottomRight[0]-o.topLeft[0])/(v.videoWidth||640); if(w>best) best=w; }); LAP.face.frac=best; LAP.face.t=performance.now(); }catch(e){}
+  LAP.face.busy=false; }
+function lapFaceDist(K){ const f=LAP.face.frac; if(!f) return 400; return Math.max(2,Math.min(400,Math.round((K||13)/f))); }
+
+// ---------- microphone ----------
+function lapMic(){ const M=LAP.mic; if(M.state!=='on') return; M.an.getFloatTimeDomainData(M.buf); let s=0; for(const x of M.buf) s+=x*x; const rms=Math.sqrt(s/M.buf.length); const now=performance.now();
+  if(rms<M.floor*2) M.floor=M.floor*0.98+rms*0.02; const fl=M.calFloor||M.floor;
+  M.rms=rms; M.level255=Math.min(255,Math.round(rms*1200));
+  const clapTh=Math.max(0.1,fl*8)*(M.clapSens||1); if(rms>clapTh&&rms>M.prev*2.2){ M.clap=Math.min(1,rms*3); M.clapT=now; }
+  const knockTh=Math.max(0.03,fl*4); if(rms>knockTh&&rms>M.prev*2.5) M.knockT=now;
+  M.clap*=0.85; M.prev=rms; }
+
+// ---------- main update: write laptop values into the parts ----------
+function lapTick(){ const haveImg=lapImage(); lapFaces(); lapMic(); lapGamepad(); const now=performance.now(), run=RT.running;
+  P.parts.forEach(p=>{ const r=lapRole(p); if(!r) return; const C=lapCal(p);
+    switch(r){
+      case 'light': if(haveImg){ const dk=C.dark??10, br=C.bright??200; p.props.light=Math.max(0,Math.min(1,(LAP.img.centre-dk)/Math.max(5,br-dk))); } break;
+      case 'face': if(LAP.face.state==='on') p.props.dist=lapFaceDist(C.K); break;
+      case 'obstacle': { if(haveImg){ if(C.base==null||(!p.props.on&&LAP.img.centre>C.base*0.6)) C.base=(C.base??LAP.img.centre)*0.97+LAP.img.centre*0.03; }
+        const near=LAP.face.frac>0.5||(haveImg&&C.base>20&&LAP.img.centre<C.base*0.35); p.props.on=!!near; break; }
+      case 'pir': { const src=p.props.pirSrc||'cam'; let mv=false;
+        if(src==='cam') mv=haveImg&&LAP.img.motion>(C.sens??6); else if(src==='mouse') mv=now-LAP.mouse.t<300; else mv=run&&LAP.keys.has(p.props.pirKey||'m');
+        if(mv) p.st.pirT=now; p.props.on=now-(p.st.pirT||-1e9)<2500; break; }
+      case 'joy': if(run){ const gp=LAP.pad; if(gp){ p.props.x=0.5+gp.x/2; p.props.y=0.5+gp.y/2; lapHold(p,gp.b); } else { p.props.x=LAP.mouse.x; p.props.y=LAP.mouse.y; } } break;
+      case 'key': if(run){ const h=LAP.keys.has(p.props.key); if(p.k==='line') p.props.on=h; else lapHold(p,h); } break;
+      case 'weather': if(LAP.geo.temp!=null){ p.props.temp=Math.round((LAP.geo.temp+(C.off??5))*10)/10; if(p.k==='dht') p.props.hum=Math.round(LAP.geo.hum); } break;
+      case 'clap': p.props.val=Math.round(LAP.mic.clap*100)/100; break;
+      case 'loud': p.props.on=now-LAP.mic.clapT<300; break;
+      case 'knock': p.props.on=now-LAP.mic.knockT<300; break;
+      case 'touch': p.props.on=LAP.ptrDown; break;
+      case 'magnet': if(LAP.mag.state==='on'&&LAP.mag.base!=null) p.props.on=LAP.mag.val-LAP.mag.base>(C.mag??40); else if(run) p.props.on=LAP.keys.has(p.props.key); break;
+      case 'microbit': { if(haveImg) p.props.light=Math.round(Math.max(0,Math.min(255,(LAP.img.centre-(C.dark??10))/Math.max(5,(C.bright??200)-(C.dark??10))*255)));
+        if(LAP.geo.temp!=null) p.props.temp=Math.round(LAP.geo.temp+(C.off??5)); p.st.sound=LAP.mic.level255; break; }
+    } });
+  lapTiltApply(); lapLive(); }
+setInterval(lapTick,50);
+
+// a key or controller press holds the part down; a mouse press on the part still works
+function lapHold(p,h){ if(h){ p.st.pressed=true; p.st.lapK=true; } else if(p.st.lapK){ p.st.pressed=false; p.st.lapK=false; } }
+// ---------- keyboard, mouse, touch, game controller ----------
+addEventListener('keydown',e=>{ const k=lapNormKey(e);
+  if(LAP.pickFor){ e.preventDefault(); e.stopPropagation(); const f=LAP.pickFor; LAP.pickFor=null; if(k!=='escape') f(k); return; }
+  const first=!LAP.keys.has(k); LAP.keys.add(k); if(!RT.running) return;
+  if(P.bench==='circuit'){ P.parts.forEach(p=>{ const r=lapRole(p);
+      if(r==='keyflip'&&first&&p.props.key===k){ p.props.on=!p.props.on; }
+      if(r==='microbit'&&first&&(k==='a'||k==='b')){ const key='mb'+k.toUpperCase(); p.st[key]=true; p.st[key+'n']=(p.st[key+'n']||0)+1; } });
+    if(k==='+'||k==='='||k==='-'){ const pots=P.parts.filter(p=>p.k==='pot'); const s=sel&&sel.t==='part'&&pots.find(p=>p.uid===sel.id); const t=s||pots[0];
+      if(t){ t.props.pos=Math.max(0,Math.min(1,Math.round(((t.props.pos??0.5)+(k==='-'?-0.05:0.05))*100)/100)); } } } },true);
+addEventListener('keyup',e=>{ const k=lapNormKey(e); LAP.keys.delete(k);
+  if(k==='a'||k==='b') P.parts.forEach(p=>{ if(p.k==='microbit') p.st['mb'+k.toUpperCase()]=false; }); },true);
+addEventListener('blur',()=>{ LAP.keys.clear(); LAP.ptrDown=false; });
+addEventListener('pointermove',e=>{ LAP.mouse.x=Math.max(0,Math.min(1,e.clientX/innerWidth)); LAP.mouse.y=Math.max(0,Math.min(1,e.clientY/innerHeight)); LAP.mouse.t=performance.now(); },{passive:true});
+(function(){ const area=document.getElementById('benchC')||document.body; area.addEventListener('pointerdown',()=>{ LAP.ptrDown=true; },true); addEventListener('pointerup',()=>{ LAP.ptrDown=false; },true); addEventListener('pointercancel',()=>{ LAP.ptrDown=false; },true); })();
+function lapGamepad(){ LAP.pad=null; if(!navigator.getGamepads) return; for(const g of navigator.getGamepads()){ if(g&&g.connected){ const dz=v=>Math.abs(v)<0.08?0:v; LAP.pad={x:dz(g.axes[0]||0),y:dz(g.axes[1]||0),b:!!(g.buttons[0]&&g.buttons[0].pressed)}; return; } } }
+
+// ---------- robot bench: hold a key to use the webcam face distance as the ultrasonic ----------
+const _lapCastUS=castUS; castUS=function(...a){ const d=_lapCastUS.apply(this,a); if(P.bench==='robot'&&LAP.keys.has(LAP.robotKey)&&LAP.face.state==='on'&&LAP.face.frac) return lapFaceDist(LAP.robotK); return d; };
+
+// ---------- tilt and shake on the pretend phone (only when the code uses them) ----------
+function lapCodeText(){ let s=(P.code&&P.code.ino)||''; try{ s+=Object.values(P.code.files||{}).join('\n'); if(P.code.ardSrc==='blocks'&&window.BLK&&BLK.ws) s+=JSON.stringify(Blockly.serialization.workspaces.save(BLK.ws)); }catch(e){} return s; }
+function lapUsesTilt(){ if(P.bench!=='circuit') return false; const hasDev=P.parts.some(p=>p.k==='imu'||p.k==='microbit'); if(!hasDev) return false;
+  return /accel|gyro|tilt|\broll\b|\bpitch\b|MPU6050|getEvent|getMotion|shake|gesture|mb_accel|mbAccel|onShake/i.test(lapCodeText()); }
+let lapMotionShown=false;
+function lapMotionTab(){ const want=RT.running&&lapUsesTilt(); let b=document.querySelector('#phone [data-pt="motion"]');
+  if(!b){ const tabs=document.querySelector('#phone .ptabs'); if(!tabs) return; tabs.insertAdjacentHTML('afterbegin','<button data-pt="motion" style="display:none">Tilt</button>'); b=tabs.querySelector('[data-pt="motion"]'); b.onclick=()=>iotTab('motion'); }
+  b.style.display=want?'':'none';
+  if(want&&!lapMotionShown){ lapMotionShown=true; iotTab('motion'); iotOpen(true); }
+  if(!want&&lapMotionShown){ lapMotionShown=false; LAP.tiltDir=null; if(IOT.tab==='motion'){ iotTab('dash'); } } }
+const _lapIotRender=iotRender; iotRender=function(){ if(IOT.tab!=='motion') return _lapIotRender(); const b=$('phBody'); if(!b) return;
+  const btn=(d,t)=>`<button class="btn" data-tilt="${d}" style="min-width:78px;min-height:64px;font-size:26px;font-weight:700">${t}</button>`;
+  b.innerHTML=`<p style="margin:4px 0 12px;font-weight:600;color:#111">Hold an arrow to tilt the board. Let go to lay it flat.</p>
+   <div style="display:grid;grid-template-columns:repeat(3,auto);gap:10px;justify-content:center">
+    <span></span>${btn('up','▲')}<span></span>${btn('left','◀')}<span style="display:flex;align-items:center;justify-content:center;font-weight:700;color:#111" id="lapTiltV">Flat</span>${btn('right','▶')}<span></span>${btn('down','▼')}<span></span></div>
+   <div style="text-align:center;margin-top:16px"><button class="btn" id="lapShake" style="min-height:56px;font-size:18px;font-weight:700;padding:0 28px">〰 Shake</button></div>`;
+  b.querySelectorAll('[data-tilt]').forEach(x=>{ const on=e=>{ e.preventDefault(); LAP.tiltDir=x.dataset.tilt; }, off=()=>{ if(LAP.tiltDir===x.dataset.tilt) LAP.tiltDir=null; };
+    x.addEventListener('pointerdown',on); x.addEventListener('pointerup',off); x.addEventListener('pointerleave',off); x.addEventListener('pointercancel',off); });
+  $('lapShake').onclick=()=>{ const now=performance.now(); P.parts.forEach(p=>{ if(p.k==='microbit'){ p.st.shake=(p.st.shake||0)+1; p.st.shakeT=now; } if(p.k==='imu') p.st.shakeT=now; }); }; };
+function lapTiltApply(){ if(!lapMotionShown) return; const d=LAP.tiltDir; const t=$('lapTiltV'); if(t) t.textContent=d?{up:'Forward',down:'Back',left:'Left',right:'Right'}[d]:'Flat';
+  P.parts.forEach(p=>{ if(p.k==='imu'){ p.props.roll=d==='left'?-45:d==='right'?45:0; p.props.pitch=d==='up'?45:d==='down'?-45:0; }
+    if(p.k==='microbit'){ p.props.ax=d==='left'?-700:d==='right'?700:0; p.props.ay=d==='up'?-700:d==='down'?700:0; } }); }
+const _lapMCH=makeCircuitHW; makeCircuitHW=function(b){ const hw=_lapMCH(b); const im=hw.imu; if(im) hw.imu=function(){ const r=im.apply(this,arguments); const p=P.parts.find(q=>q.k==='imu');
+    if(r&&p&&performance.now()-(p.st.shakeT||0)<600){ const j=()=>(Math.random()-0.5)*30; r.ax+=j(); r.ay+=j(); r.az+=j(); r.gx=(r.gx||0)+j()*10; r.gy=(r.gy||0)+j()*10; } return r; }; return hw; };
+
+// ---------- micro:bit sound level ----------
+const _lapMbExt=CBEXT.mb; CBEXT.mb=(op,...a)=>{ if(op==='sound'){ const q=mbPart(); return q?(q.st.sound||0):0; } return _lapMbExt(op,...a); };
+const _lapMbApi=mbApi; mbApi=function(...a){ const o=_lapMbApi.apply(this,a); o.mbSound=()=>{ const q=mbPart(); return q?(q.st.sound||0):0; }; return o; };
+PYLIB['microbit.py']+=`
+class _Microphone:
+    def sound_level(self): return int(cbhw.ext('mb', 'sound'))
+microphone = _Microphone()
+`;
+
+// ---------- show the live laptop value on each part ----------
+function lapBadge(p){ const r=lapRole(p); if(!r) return ''; const K=lapKeyName;
+  switch(r){ case 'light': return `🎥 light ${Math.round((p.props.light??0)*100)}%`; case 'face': return LAP.face.state==='failed'?'🎥 face AI not loaded':LAP.face.state==='on'?(LAP.face.frac?`🎥 face ${p.props.dist} cm`:'🎥 no face'):'🎥 loading face AI…';
+    case 'obstacle': return `🎥 ${p.props.on?'BLOCKED':'clear'}`; case 'pir': { const s=p.props.pirSrc||'cam'; return `${s==='cam'?'🎥 motion':s==='mouse'?'🖱 mouse':'⌨ '+K(p.props.pirKey||'m')} ${p.props.on?'ON':'off'}`; }
+    case 'pot': return `⌨ + / −  ${Math.round((p.props.pos??0.5)*100)}%`; case 'joy': return LAP.pad?'🎮 controller':'🖱 mouse / touchpad';
+    case 'key': case 'keyflip': return `⌨ ${K(p.props.key)}`; case 'weather': return LAP.geo.temp!=null?`☁ ${p.props.temp}°C${p.k==='dht'?' '+p.props.hum+'%':''}`:'☁ getting weather…';
+    case 'clap': return `🎤 clap ${Math.round((p.props.val||0)*100)}%`; case 'loud': return `🎤 clap ${p.props.on?'YES':'–'}`; case 'knock': return `🎤 knock ${p.props.on?'YES':'–'}`;
+    case 'touch': return `👆 touch ${p.props.on?'YES':'–'}`; case 'magnet': return LAP.mag.state==='on'?`🧲 ${p.props.on?'near':'–'}`:`⌨ ${K(p.props.key)}`;
+    case 'tilt': return '📱 tilt on phone'; case 'microbit': return `🎥 ${p.props.light??0} 🎤 ${p.st.sound||0} ⌨ A B`; }
+  return ''; }
+const _lapPartSVG=partSVG; partSVG=function(p){ const s=_lapPartSVG(p); const b=lapBadge(p); if(!b) return s; const w=Math.max(40,b.length*4.6+8);
+  return s+`<g pointer-events="none"><rect x="${-6}" y="${12}" width="${w}" height="12" rx="3" fill="#fff8e1" stroke="#b45309" stroke-width=".6"/><text x="${-2}" y="${21}" font-size="7.2" font-weight="700" fill="#111" font-family="IBM Plex Sans,sans-serif">${esc(b)}</text></g>`; };
+
+// ---------- inspector: laptop section with keys and calibration ----------
+const LAP_DRIVEN={ light:['light'], face:['dist'], weather:['temp','hum'], clap:['val'], pot:['pos'], joy:['x','y'], microbit:[] };
+function lapInspHTML(p){ const r=lapRole(p), C=lapCal(p), K=lapKeyName; let h=`<div class="lapbox" style="border:2px solid #b45309;border-radius:10px;padding:10px;margin:10px 0;background:#fff8e1;color:#111"><h4 style="margin:0 0 6px;font-size:16px">💻 Your laptop drives this sensor</h4><p style="margin:0 0 8px;font-weight:600" id="lapLive"></p>`;
+  const keyRow=(f,lab)=>`<div class="row"><label style="font-weight:700">${lab}</label><button class="btn" data-lapkey="${f}">${K(p.props[f])}</button><span style="font-size:13px">click, then press a key</span></div>`;
+  const cal=(id,lab)=>`<button class="btn" data-lapcal="${id}" style="margin:3px">${lab}</button>`;
+  switch(r){
+    case 'light': h+=`<p>Uses the centre of your webcam picture.</p>${cal('dark','Set dark (cover the camera)')}${cal('bright','Set bright (normal room)')}`; break;
+    case 'face': h+=`<p>Distance comes from how big your face looks on the webcam.</p>${cal('k50','I am 50 cm away now')}`; break;
+    case 'obstacle': h+=`<p>Turns on when your face or hand is very close to the webcam.</p>${cal('base','Set normal view')}`; break;
+    case 'pir': h+=`<div class="row"><label style="font-weight:700">Detect</label><select data-lapsel="pirSrc" style="font-size:16px;min-height:40px">${[['cam','Movement on the webcam'],['mouse','Mouse movement'],['key','A key']].map(([v,t])=>`<option value="${v}" ${(p.props.pirSrc||'cam')===v?'selected':''}>${t}</option>`).join('')}</select></div>`;
+      if((p.props.pirSrc||'cam')==='cam') h+=`<div class="row"><label style="font-weight:700">Sensitivity</label><input type="range" data-lapr="sens" min="2" max="20" step="1" value="${22-(C.sens??6)}"></div>`; if(p.props.pirSrc==='key') h+=keyRow('pirKey','Key'); break;
+    case 'pot': h+=`<p>While running, press <b>+</b> or <b>−</b>. With several pots, select one first.</p>`; break;
+    case 'joy': h+=`<p>Uses a game controller if one is plugged in, otherwise the mouse or touchpad position on the screen. Controller button A presses the joystick.</p>`; break;
+    case 'key': h+=keyRow('key','Key'); h+=`<p>Hold the key while running.</p>`; break;
+    case 'keyflip': h+=keyRow('key','Key'); h+=`<p>Press the key while running to flip it.</p>`; break;
+    case 'weather': h+=`<p>Local outdoor weather${p.k==='dht'?' (temperature and humidity)':''}, plus an indoor offset.</p><div class="row"><label style="font-weight:700">Indoor offset</label><input type="range" data-lapr="off" min="-10" max="15" step="1" value="${C.off??5}"><span id="lapOffV">${C.off??5} °C</span></div>`; break;
+    case 'clap': case 'loud': h+=`<p>Reacts only to loud claps on the microphone.</p>${cal('quiet','Set quiet room')}<div class="row"><label style="font-weight:700">Clap sensitivity</label><input type="range" data-lapr="clapSens" min="0.4" max="2" step="0.1" value="${2.4-(LAP.mic.clapSens||1)}"></div>`; break;
+    case 'knock': h+=`<p>Knock on the desk near the laptop microphone.</p>${cal('quiet','Set quiet room')}`; break;
+    case 'touch': h+=`<p>Touched while you press the touchpad, mouse or screen on the bench.</p>`; break;
+    case 'magnet': h+=LAP.mag.state==='on'?`<p>Uses the laptop's magnet sensor.</p>${cal('magbase','Set no magnet')}`:`<p>This laptop has no magnet sensor, so a key is used.</p>${keyRow('key','Key')}`; break;
+    case 'tilt': h+=`<p>When your code uses tilt or shake, arrow and Shake buttons appear on the 📱 Phone while running.</p>`; break;
+    case 'microbit': h+=`<p>Light level: webcam. Sound level: microphone. Temperature: local weather + offset. Buttons: keys A and B. Tilt and shake: 📱 Phone.</p>${cal('dark','Set dark')}${cal('bright','Set bright')}${cal('quiet','Set quiet room')}`; break; }
+  return h+'</div>'; }
+const _lapInsp=renderInsp; renderInsp=function(){ _lapInsp.apply(this,arguments); const box=$('insp')||document.querySelector('.insp'); if(!sel||sel.t!=='part') return; const p=P.parts.find(q=>q.uid===sel.id); if(!p||!lapRole(p)) return;
+  const host=document.querySelector('[id^="iv"]')?document.querySelector('[id^="iv"]').closest('div').parentElement:null; const acts=($('iRot')||{}).parentElement; if(!acts) return;
+  acts.insertAdjacentHTML('beforebegin',lapInspHTML(p)); const r=lapRole(p), C=lapCal(p);
+  (LAP_DRIVEN[r]||[]).forEach(k=>{ const i=acts.parentElement.querySelector(`input[type=range][data-k="${k}"]`); if(i){ i.disabled=true; i.title='Set by your laptop'; } });
+  if(r==='loud'||r==='knock'||r==='touch'||r==='magnet'||r==='obstacle'||r==='pir'||r==='keyflip'){ const cb=acts.parentElement.querySelector('input[type=checkbox][data-k="on"]'); if(cb) cb.disabled=true; }
+  const root=acts.parentElement;
+  root.querySelectorAll('[data-lapkey]').forEach(b=>b.onclick=()=>{ b.textContent='Press a key…'; LAP.pickFor=k=>{ p.props[b.dataset.lapkey]=k; changed(); renderInsp(); }; });
+  root.querySelectorAll('[data-lapsel]').forEach(s=>s.onchange=()=>{ p.props[s.dataset.lapsel]=s.value; changed(); renderInsp(); });
+  root.querySelectorAll('[data-lapr]').forEach(s=>s.oninput=()=>{ const k=s.dataset.lapr, v=+s.value; if(k==='sens') C.sens=22-v; else if(k==='clapSens') LAP.mic.clapSens=2.4-v; else C[k]=v; if(k==='off'&&$('lapOffV')) $('lapOffV').textContent=v+' °C'; changed(); });
+  root.querySelectorAll('[data-lapcal]').forEach(b=>b.onclick=()=>{ const c=b.dataset.lapcal;
+    if(c==='dark'){ C.dark=Math.round(LAP.img.centre); toast('Dark level saved'); } else if(c==='bright'){ C.bright=Math.round(LAP.img.centre); toast('Bright level saved'); }
+    else if(c==='k50'){ if(LAP.face.frac){ C.K=50*LAP.face.frac; toast('Saved – 50 cm set'); } else toast('No face seen on the webcam yet'); }
+    else if(c==='base'){ C.base=LAP.img.centre; toast('Normal view saved'); } else if(c==='quiet'){ LAP.mic.calFloor=Math.max(0.002,LAP.mic.rms); toast('Quiet level saved'); }
+    else if(c==='magbase'){ LAP.mag.base=LAP.mag.val; toast('Saved'); } changed(); }); };
+function lapLive(){ const el=$('lapLive'); if(!el||!sel||sel.t!=='part') return; const p=P.parts.find(q=>q.uid===sel.id); if(!p) return;
+  const dev=[]; const r=lapRole(p); const st=s=>s==='on'?'on':s==='denied'?'blocked':s==='wait'?'starting…':s==='none'?'not on this laptop':'off';
+  if(['light','face','obstacle','microbit'].includes(r)||(r==='pir'&&(p.props.pirSrc||'cam')==='cam')) dev.push('Webcam '+st(LAP.cam.state));
+  if(['clap','loud','knock','microbit'].includes(r)) dev.push('Microphone '+st(LAP.mic.state)); if(r==='weather'||r==='microbit') dev.push('Weather '+st(LAP.geo.state));
+  el.textContent=(dev.length?dev.join(' · ')+' — ':'')+'Now: '+lapBadge(p);
+  const d=kdef(p)||{}; (LAP_DRIVEN[r]||[]).forEach(k=>{ const i=document.querySelector(`input[type=range][data-k="${k}"]`); if(!i||p.props[k]==null) return; i.value=p.props[k]; const idx=(d.ctl||[]).findIndex(x=>x[0]===k); const sp=$('iv'+idx); if(sp&&d.ctl[idx][5]) sp.textContent=d.ctl[idx][5](+p.props[k]); }); }
+
+// ---------- Run: stop with an error if a needed device was blocked ----------
+const _lapStart=RT.start; RT.start=async function(){ const n=lapNeeds(); ['cam','mic','geo'].forEach(d=>{ if(LAP[d].state==='denied') LAP[d].state='off'; }); if(LAP.face.state==='failed') LAP.face.state='off';
+  lapDefaultKeys(n.parts); const p=_lapStart.apply(this,arguments); setTimeout(lapWatch,30); return p; };
+
+// ---------- Settings: robot ultrasonic key ----------
+const _lapSettings=uxSettings; uxSettings=function(){ _lapSettings.apply(this,arguments); const m=$('stSize'); if(!m) return; const host=m.closest('p');
+  host.insertAdjacentHTML('afterend',`<p><label style="font-weight:700">Robot bench: hold this key to use your webcam face distance as the ultrasonic sensor <button class="btn" id="stRobKey">${lapKeyName(LAP.robotKey)}</button></label></p>`);
+  $('stRobKey').onclick=()=>{ $('stRobKey').textContent='Press a key…'; LAP.pickFor=k=>{ LAP.robotKey=k; try{ localStorage.setItem('cbot.lap.robotKey',k); }catch(e){} $('stRobKey').textContent=lapKeyName(k); }; }; };
 // rebuild the parts library once every module has added its parts
 FAMS=[]; FAMBY={}; try{ filterLib(); }catch(e){}
 // compact top bar on phones
